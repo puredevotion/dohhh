@@ -6,11 +6,22 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # the secret scan reads the new commits
+          persist-credentials: false
+
+      - name: leaked secrets
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: sh infra/ci/secrets.sh "$BASE"
 
       - uses: pnpm/action-setup@v4
 
@@ -23,6 +34,12 @@ jobs:
       # would drag the whole Expo tree into every run to gate a scaffold that
       # takes no actions yet. Add it here when that shell does something.
       - run: pnpm install:web --frozen-lockfile
+
+      - run: pnpm lint
+
+      # Reads the lockfile, so it covers every package in the repo.
+      - name: vulnerable packages
+        run: pnpm audit --audit-level high
 
       - run: pnpm -r --filter @dohhh/engine --filter @dohhh/net --filter @dohhh/pwa typecheck
 
