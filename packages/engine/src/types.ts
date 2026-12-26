@@ -117,4 +117,7 @@ export interface ActiveTurn {
   readonly drawnBy: PlayerId;
 }
 
+/** What is being played: the turn-based game, or a quiz with a quiz master (see quiz.ts). */
+export type GameMode = 'dohhh' | 'quiz';
+
 export type GamePhase = 'lobby' | 'playing' | 'finished';

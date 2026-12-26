@@ -2,24 +2,27 @@ import { canonicalJson, sha256Hex } from './canonical.js';
 import type { Identity } from './identity.js';
 import { playerIdFromPublicKey, sign, verify } from './identity.js';
 import { newGameId } from './ids.js';
+import type { QuizEventBody } from './quiz.js';
 import type { RulesConfig } from './rules.js';
-import type { CategoryId, Difficulty, GameId, PlayerId, TeamId } from './types.js';
+import type { CategoryId, Difficulty, GameId, GameMode, PlayerId, TeamId } from './types.js';
 
 /**
  * Wire format version. Peers refuse to play across a mismatch rather than
  * discovering the incompatibility on turn nine (R-11).
  *
- * Bumped to 4 when `game/created` gained the `salt` that proves who the host is.
+ * Bumped to 5 when `game/created` gained `mode` and the pub quiz was added.
  */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 export type GameEventBody =
+  | QuizEventBody
   | {
       readonly type: 'game/created';
       readonly name: string;
       readonly joinCode: string;
       /** The game id is a hash of host, join code and this, so nobody else can claim to be the host. */
       readonly salt: string;
+      readonly mode: GameMode;
       readonly rules: RulesConfig;
       /** Content-pack hash. A peer with a different pack is refused at the door. */
       readonly packHash: string;
@@ -209,6 +212,8 @@ export function checkEvent(event: SignedEvent, expectedGameId?: GameId): EventRe
 
 /** Longest string any event legitimately carries: a 64-character hash. */
 const MAX_FIELD_LENGTH = 64;
+/** Most questions a quiz master can report having looked at. */
+export const MAX_SEEN = 1_000;
 
 /**
  * The types only describe honest peers. A field of the wrong type would be
@@ -219,6 +224,8 @@ function hasValidFields(body: GameEventBody): boolean {
     typeof value === 'string' && value.length <= MAX_FIELD_LENGTH;
   const teamId = (value: unknown): boolean =>
     typeof value === 'string' && /^team_[a-z2-7]{6}$/.test(value);
+  const count = (value: unknown): boolean => Number.isSafeInteger(value) && (value as number) >= 0;
+  const option = (value: unknown): boolean => count(value) && (value as number) <= 3;
   switch (body.type) {
     case 'game/created':
       return (
@@ -226,6 +233,7 @@ function hasValidFields(body: GameEventBody): boolean {
         text(body.joinCode) &&
         text(body.salt) &&
         text(body.packHash) &&
+        (body.mode === 'dohhh' || body.mode === 'quiz') &&
         typeof body.rules === 'object' &&
         body.rules !== null
       );
@@ -252,6 +260,39 @@ function hasValidFields(body: GameEventBody): boolean {
       return typeof body.locked === 'boolean';
     case 'player/kicked':
       return text(body.targetId);
+    case 'quiz/set':
+      return text(body.setHash) && text(body.name);
+    case 'quiz/asked':
+      return (
+        count(body.index) &&
+        text(body.questionId) &&
+        text(body.category) &&
+        text(body.difficulty) &&
+        text(body.nonce) &&
+        typeof body.deciding === 'boolean'
+      );
+    case 'quiz/opened':
+      return count(body.index);
+    case 'quiz/answered':
+      return count(body.index) && option(body.chosenIndex);
+    case 'quiz/closed':
+      return (
+        count(body.index) &&
+        typeof body.answers === 'object' &&
+        body.answers !== null &&
+        Object.entries(body.answers).every(([id, chosen]) => teamId(id) && option(chosen))
+      );
+    case 'quiz/revealed':
+      return count(body.index) && option(body.correctIndex);
+    case 'quiz/master':
+      return (
+        text(body.targetId) &&
+        Array.isArray(body.seen) &&
+        body.seen.length <= MAX_SEEN &&
+        body.seen.every(text)
+      );
+    case 'quiz/finished':
+      return true;
     default:
       return false;
   }

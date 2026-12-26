@@ -6,7 +6,7 @@ import type { EventLog } from './log.js';
 import { randomJoinCode } from './joincode.js';
 import type { RulesConfig } from './rules.js';
 import { normalizeRules } from './rules.js';
-import type { CategoryId, Difficulty, GameId, PlayerId, TeamId } from './types.js';
+import type { CategoryId, Difficulty, GameId, GameMode, PlayerId, TeamId } from './types.js';
 
 /**
  * Tidies what this device sends. What other devices send is checked by
@@ -63,6 +63,7 @@ export function createGame(options: {
   readonly identity: Identity;
   readonly name: string;
   readonly packHash: string;
+  readonly mode?: GameMode;
   readonly rules?: Partial<RulesConfig>;
   readonly joinCode?: string;
   readonly makeLog: (gameId: GameId) => EventLog;
@@ -80,6 +81,7 @@ export function createGame(options: {
       name: clampName(options.name, 'Dohhh game'),
       joinCode,
       salt,
+      mode: options.mode ?? 'dohhh',
       rules: normalizeRules(options.rules),
       packHash: options.packHash,
     },

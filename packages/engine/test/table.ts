@@ -17,6 +17,7 @@ import {
   startGame,
   type CategoryId,
   type Difficulty,
+  type GameMode,
   type GameState,
   type Identity,
   type RulesConfig,
@@ -39,7 +40,7 @@ export class Table {
   readonly joinCode: string;
   private clock = 1_700_000_000_000;
 
-  constructor(usernames: readonly string[], rules?: Partial<RulesConfig>) {
+  constructor(usernames: readonly string[], rules?: Partial<RulesConfig>, mode: GameMode = 'dohhh') {
     this.identities = usernames.map((name, index) => createIdentity(name, seedFor(index)));
     const host = this.identities[0] as Identity;
     let created: EventLog | undefined;
@@ -47,6 +48,7 @@ export class Table {
       identity: host,
       name: 'Test game',
       packHash: PACK_HASHES.en,
+      mode,
       ...(rules === undefined ? {} : { rules }),
       makeLog: (gameId) => {
         created = new EventLog(gameId);
