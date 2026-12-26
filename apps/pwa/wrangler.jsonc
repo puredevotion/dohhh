@@ -9,5 +9,8 @@
   // environment.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "dohhh",
+  // Without this the Function is built for one date and run with another, and the
+  // deploy fails on a missing node: module.
+  "compatibility_date": "2026-08-21",
   "pages_build_output_dir": "dist"
 }
