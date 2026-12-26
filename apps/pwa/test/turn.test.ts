@@ -2,33 +2,46 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import { onRequestGet } from '../functions/turn.js';
 
-const env = { TURN_KEY_ID: 'id', TURN_KEY_API_TOKEN: 'secret' };
-const request = (site?: string) =>
-  new Request('https://x/turn', site === undefined ? {} : { headers: { 'Sec-Fetch-Site': site } });
+const setTurnServers = vi.hoisted(() => vi.fn());
+vi.mock('@dohhh/net', () => ({ setTurnServers }));
+
+const env = {
+  TURN_USERNAME: 'eu',
+  TURN_PASSWORD: 'ep',
+  METERED_TURN_USERNAME: 'mu',
+  METERED_TURN_PASSWORD: 'mp',
+};
+const request = (site = 'same-origin') => new Request('https://x/turn', { headers: { 'Sec-Fetch-Site': site } });
 
 afterEach(() => vi.unstubAllGlobals());
 
-it('hands out short-lived credentials and never the key', async () => {
-  const turn = 'turn.cloudflare.com';
-  vi.stubGlobal('fetch', async () =>
-    Response.json({
-      iceServers: [
-        { urls: ['stun:stun.cloudflare.com:3478'] },
-        {
-          urls: [`turn:${turn}:3478?transport=udp`, `turn:${turn}:80?transport=tcp`, `turns:${turn}:443?transport=tcp`],
-          username: 'u',
-          credential: 'c',
-        },
-      ],
-    }),
-  );
-  const answer = await onRequestGet({ env, request: request('same-origin') });
-  expect(await answer.json()).toEqual([
-    { urls: [`turn:${turn}:3478?transport=udp`, `turns:${turn}:443?transport=tcp`], username: 'u', credential: 'c' },
+it('offers both providers, so either can stand in for the other', async () => {
+  const servers = (await onRequestGet({ env, request: request() }).json()) as { urls: string }[];
+  expect(servers).toEqual([
+    { urls: 'turn:free.expressturn.com:3478', username: 'eu', credential: 'ep' },
+    { urls: 'turns:global.relay.metered.ca:443?transport=tcp', username: 'mu', credential: 'mp' },
   ]);
 });
 
-it('refuses other sites, and says so when it is not set up', async () => {
-  expect((await onRequestGet({ env, request: request('cross-site') })).status).toBe(403);
-  expect((await onRequestGet({ env: {}, request: request() })).status).toBe(503);
+it('still offers one when the other is not set up, and says so when neither is', async () => {
+  const one = onRequestGet({ env: { TURN_USERNAME: 'eu', TURN_PASSWORD: 'ep' }, request: request() });
+  expect(await one.json()).toHaveLength(1);
+  expect(onRequestGet({ env: {}, request: request() }).status).toBe(503);
+  expect(onRequestGet({ env, request: request('cross-site') }).status).toBe(403);
+});
+
+it('reuses the last logins when the request fails', async () => {
+  const { loadTurnServers } = await import('../src/lib/turn.js');
+  const data = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => void data.set(key, value),
+  });
+  const servers = [{ urls: 'turn:x', username: 'u', credential: 'c' }];
+  vi.stubGlobal('fetch', async () => Response.json(servers));
+  await loadTurnServers();
+  vi.stubGlobal('fetch', async () => new Response(null, { status: 500 }));
+  await loadTurnServers();
+  expect(setTurnServers).toHaveBeenCalledTimes(2);
+  expect(setTurnServers).toHaveBeenLastCalledWith(servers);
 });

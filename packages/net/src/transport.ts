@@ -25,8 +25,8 @@ export const APP_ID = 'dohhh-mesh-v1';
  * TURN relays the rest (symmetric NAT, most mobile carriers), and WebRTC only
  * uses it when a direct path fails.
  *
- * TURN needs credentials, and anything in this bundle is public. So they are
- * short-lived and fetched before connecting, see `setTurnServers`.
+ * The TURN logins are fetched before connecting, see `setTurnServers`: this file is
+ * in git, and they should not be.
  *
  * Passed as `rtcConfig.iceServers` rather than trystero's `turnConfig`, which
  * always adds four STUN servers of its own: Firefox slows down at five urls.

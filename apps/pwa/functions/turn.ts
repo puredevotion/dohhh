@@ -1,53 +1,38 @@
 /**
- * `GET /turn`: short-lived TURN credentials, as a Cloudflare Pages Function.
+ * `GET /turn`: the relay logins, as a Cloudflare Pages Function.
  *
- * The one thing the static app cannot do itself is keep a secret. The key stays
- * here; a browser only ever sees credentials that expire. No game data passes
- * through this, and without the two secrets it answers 503 and the app plays on
- * with direct connections only.
+ * Two independent providers, so a browser can use either when the other is down:
+ * UDP through one and TLS on port 443 through the other, for networks that block
+ * one of the two. One url each, because Firefox slows down at five.
+ *
+ * The logins live in Pages secrets, which keeps them out of git. They are not
+ * hidden from players: a browser needs them to connect.
  */
 interface Env {
-  readonly TURN_KEY_ID?: string;
-  readonly TURN_KEY_API_TOKEN?: string;
+  readonly TURN_USERNAME?: string;
+  readonly TURN_PASSWORD?: string;
+  readonly METERED_TURN_USERNAME?: string;
+  readonly METERED_TURN_PASSWORD?: string;
 }
 
-interface IceServer {
-  readonly urls: string[];
-  readonly username?: string;
-  readonly credential?: string;
-}
-
-/** Longer than a quiz night: a page keeps using what it fetched when its game opened. */
-const TTL_SECONDS = 12 * 60 * 60;
-
-export async function onRequestGet({ env, request }: { env: Env; request: Request }): Promise<Response> {
-  // Stops other sites from using this in a browser. A script can still fake the
-  // header, which is why the credentials expire.
+export function onRequestGet({ env, request }: { env: Env; request: Request }): Response {
+  // Stops other sites from using this in a browser. A script can fake the header.
   const site = request.headers.get('Sec-Fetch-Site');
   if (site !== null && site !== 'same-origin') return new Response(null, { status: 403 });
-  if (!env.TURN_KEY_ID || !env.TURN_KEY_API_TOKEN) return new Response(null, { status: 503 });
 
-  const answer = await fetch(
-    `https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/generate-ice-servers`,
+  const servers = [
     {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ ttl: TTL_SECONDS }),
+      urls: 'turn:free.expressturn.com:3478',
+      username: env.TURN_USERNAME,
+      credential: env.TURN_PASSWORD,
     },
-  );
-  if (!answer.ok) return new Response(null, { status: 502 });
+    {
+      urls: 'turns:global.relay.metered.ca:443?transport=tcp',
+      username: env.METERED_TURN_USERNAME,
+      credential: env.METERED_TURN_PASSWORD,
+    },
+  ].filter((server) => server.username && server.credential);
 
-  const { iceServers } = (await answer.json()) as { iceServers: IceServer[] };
-  // One UDP path and one that looks like HTTPS for strict networks. The full
-  // list is long enough to slow down Firefox.
-  const servers = iceServers
-    .filter((server) => server.credential !== undefined)
-    .map((server) => ({
-      ...server,
-      urls: server.urls.filter((url) => /^turn:.*:3478\?transport=udp$|^turns:.*:443\?/.test(url)),
-    }));
+  if (servers.length === 0) return new Response(null, { status: 503 });
   return Response.json(servers, { headers: { 'Cache-Control': 'no-store' } });
 }

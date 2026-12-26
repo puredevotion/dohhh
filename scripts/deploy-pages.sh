@@ -42,20 +42,27 @@ echo "==> creating the Pages project if it does not exist"
 (cd "$ROOT/apps/pwa" && pnpm dlx wrangler@4 pages project create "$PROJECT" \
   --production-branch main 2>/dev/null) || true
 
+echo "==> checking the TURN relay logins"
+# Publishing without them cuts off everyone who is not on the same network.
+secrets="$(cd "$ROOT/apps/pwa" && pnpm dlx wrangler@4 pages secret list --project-name "$PROJECT")"
+for name in TURN_USERNAME TURN_PASSWORD METERED_TURN_USERNAME METERED_TURN_PASSWORD; do
+  if ! grep -qw "$name" <<<"$secrets"; then
+    echo "Pages secret $name is not set; see 'TURN relays' in DEPLOY.md" >&2
+    exit 1
+  fi
+done
+
 echo "==> publishing"
 cd "$ROOT/apps/pwa"
 pnpm dlx wrangler@4 pages deploy dist --project-name "$PROJECT" --branch main
 
 cat <<'DONE'
 
-Published. Three things before you send the link round:
+Published. Two things before you send the link round:
 
   * Open it once yourself and check the padlock. The four-word join code and
     the QR scanner both need the secure context; if the URL is http:// or the
     cert is untrusted, peers will not find each other at all.
-  * Check that /turn on the deployed site answers 200. A 503 means the
-    TURN secrets are missing (DEPLOY.md), and players on different networks
-    may not find each other.
   * Do not re-run this mid-session. Devices are offered the update, and one on
     the new question pack will refuse to play one still on the old.
 DONE

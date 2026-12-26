@@ -10,26 +10,25 @@
   - `CLOUDFLARE_API_TOKEN` — scoped to **Account / Cloudflare Pages / Edit**. A DNS-scoped token 403s here.
   - `CLOUDFLARE_ACCOUNT_ID`
 
-## TURN relay (once)
+## TURN relays
 
-Players on different networks often need a relay. Its key stays in a Pages
-Function (`apps/pwa/functions/turn.ts`); browsers only get credentials that
-expire after 12 hours.
+Players on different networks often need a relay. The app uses two, ExpressTURN
+and Metered, so one can stand in for the other. Their logins are Pages secrets,
+handed to the app by `apps/pwa/functions/turn.ts`. The same four values are in
+your local `.env`:
 
-1. Cloudflare dashboard > Realtime > TURN Server > create a key. The secret is
-   shown once.
-2. Store both parts, then deploy (secrets apply from the next deploy):
+```bash
+cd apps/pwa
+for name in TURN_USERNAME TURN_PASSWORD METERED_TURN_USERNAME METERED_TURN_PASSWORD; do
+  sed -n "s/^$name=//p" ../../.env | tr -d "\"'\n" | pnpm dlx wrangler@4 pages secret put "$name" --project-name dohhh
+done
+```
 
-   ```bash
-   pnpm dlx wrangler@4 pages secret put TURN_KEY_ID --project-name dohhh
-   pnpm dlx wrangler@4 pages secret put TURN_KEY_API_TOKEN --project-name dohhh
-   ```
+Run this again after changing a password at a provider, then deploy: secrets
+apply from the next deploy. The deploy script stops if one is missing.
 
-3. Check: `curl -i https://dohhh-dce.pages.dev/turn` answers 200. 503 means the
-   secrets are missing, and only direct connections will work.
-
-Cloudflare bills relayed traffic after 1,000 GB. Anyone can ask `/turn` for
-credentials, so keep an eye on usage; deleting the key stops it at once.
+This keeps the logins out of git, not secret from players: any browser that uses a
+relay has to know its login.
 
 ## Run
 
