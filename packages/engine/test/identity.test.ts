@@ -4,6 +4,7 @@ import {
   checkEvent,
   confusableSkeleton,
   createEvent,
+  createGame,
   createIdentity,
   EventLog,
   playerIdFromPublicKey,
@@ -13,6 +14,7 @@ import {
   signingPayload,
   usernamesConfusable,
   verify,
+  type SignedEvent,
 } from '../src/index.js';
 
 const SEED_A = 'aa'.repeat(32);
@@ -146,5 +148,44 @@ describe('event authentication', () => {
     expect(log.insert(sound).accepted).toBe(true);
     expect(log.insert(sound)).toEqual({ accepted: false, reason: 'duplicate' });
     expect(log.size).toBe(1);
+  });
+
+  it('only lets the host the game id was made for create the game', () => {
+    const { gameId: id, events } = createGame({
+      identity,
+      name: 'Mine',
+      packHash: 'a'.repeat(64),
+      makeLog: (made) => new EventLog(made),
+    });
+    expect(checkEvent(events[0], id)).toBeNull();
+    const forged = createEvent({
+      identity: createIdentity('Mallory', SEED_B),
+      gameId: id,
+      seq: 1,
+      lamport: 0,
+      body: { ...events[0].body } as SignedEvent['body'],
+    });
+    expect(checkEvent(forged, id)).toBe('impersonation');
+  });
+
+  it('refuses fields that would crash a screen, however well signed', () => {
+    const bodies = [
+      { type: 'player/joined', username: {} },
+      { type: 'player/joined', username: 'x'.repeat(10_000) },
+      { type: 'team/created', teamId: '__proto__', name: 'T' },
+      { type: 'turn/drawn', turnIndex: '0', nonce: 'abcdefgh' },
+      { type: 'made/up' },
+    ];
+    for (const body of bodies) {
+      const event = createEvent({ identity, gameId, seq: 1, lamport: 1, body: body as never });
+      expect(checkEvent(event, gameId)).toBe('malformed');
+    }
+  });
+
+  it('refuses a clock so far ahead that nothing could sort after it', () => {
+    const log = new EventLog(gameId);
+    const body = { type: 'player/joined', username: 'Ada' } as const;
+    const ahead = createEvent({ identity, gameId, seq: 1, lamport: 1_000_000, body });
+    expect(log.insert(ahead)).toEqual({ accepted: false, reason: 'malformed' });
   });
 });

@@ -8,7 +8,7 @@ import type { GameId, TeamId } from './types.js';
  * is no allocator: two devices must be able to mint ids simultaneously without
  * a chance of collision and without asking anyone.
  */
-export function newGameId(hostId: string, joinCode: string, salt = randomHex(8)): GameId {
+export function newGameId(hostId: string, joinCode: string, salt: string): GameId {
   return shortId('game', `${hostId}|${joinCode}|${salt}`, 10);
 }
 

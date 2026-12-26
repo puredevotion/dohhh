@@ -23,7 +23,7 @@ import { Button, Card, Chip, ProgressBar } from '@heroui/react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { packFor, SOLO_DEAL_DELAY_MS, useApp } from '../lib/store.js';
+import { SOLO_DEAL_DELAY_MS, useApp } from '../lib/store.js';
 import {
   ConnectionPill,
   FormulaText,
@@ -33,6 +33,7 @@ import {
   TierBadge,
   useElapsed,
 } from '../ui/atoms.jsx';
+import { ErrorNotice, SyncWarnings } from '../ui/notices.jsx';
 
 export function Play(): ReactNode {
   const { t } = useTranslation('play');
@@ -44,14 +45,13 @@ export function Play(): ReactNode {
   const bet = useApp((s) => s.bet);
   const answer = useApp((s) => s.answer);
   const callTime = useApp((s) => s.callTime);
-  const error = useApp((s) => s.error);
-  const dismissError = useApp((s) => s.dismissError);
   const leave = useApp((s) => s.leave);
   const locale = useApp((s) => s.locale);
-  const pack = packFor(locale);
+  // The game's own pack: the app's language may have changed since it started.
+  const pack = useApp((s) => s.session?.pack);
 
   const state = snapshot?.state ?? null;
-  if (state === null || identity === null || snapshot === null) return null;
+  if (state === null || identity === null || snapshot === null || pack === undefined) return null;
 
   if (isBanned(state, identity.id)) {
     return (
@@ -98,16 +98,8 @@ export function Play(): ReactNode {
         )
       }
     >
-      {error !== null && (
-        <Notice tone="danger">
-          <div className="flex items-center justify-between gap-3">
-            <span>{error}</span>
-            <Button variant="ghost" size="sm" onPress={dismissError}>
-              {t('dismiss')}
-            </Button>
-          </div>
-        </Notice>
-      )}
+      <ErrorNotice />
+      {!solo && <SyncWarnings />}
 
       {!solo && (
         <StalledWarning
@@ -695,12 +687,6 @@ function LiveQuestion({
 }): ReactNode {
   const { t } = useTranslation('play');
   const turnKey = `${state.gameId}:${state.active?.turnIndex ?? -1}:answer:${difficulty}`;
-  // activeTimeoutMs(state) would also work here, but LiveQuestion only ever
-  // renders once a difficulty is chosen (that's what makes `difficulty` a
-  // required prop rather than optional) - reading the tier table directly
-  // from it says so in the type, rather than routing through a selector
-  // whose whole point is handling the "not chosen yet" case this call site
-  // structurally can't be in.
   const remaining = useCountdown(turnKey, DIFFICULTY_TIERS[difficulty].timeoutMs);
   const lowTimeMessage = useLowTimeAnnouncement(remaining, turnKey);
   const nominated = state.active?.nominatedId;

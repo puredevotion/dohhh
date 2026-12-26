@@ -1,7 +1,7 @@
 /**
  * Core vocabulary. Deliberately free of any platform type: this package is
- * imported by a browser bundle, a React Native bundle and a node test runner,
- * and must compile identically in all three.
+ * imported by a browser bundle and a node test runner, and must compile
+ * identically in both.
  */
 
 /** `dh_` + 12 lowercase base32 chars, derived from an Ed25519 public key. */
@@ -116,5 +116,8 @@ export interface ActiveTurn {
   /** Author of the `turn/drawn` event, for the "dealt by" line in the UI. */
   readonly drawnBy: PlayerId;
 }
+
+/** What is being played: the turn-based game, or a quiz with a quiz master (see quiz.ts). */
+export type GameMode = 'dohhh' | 'quiz';
 
 export type GamePhase = 'lobby' | 'playing' | 'finished';

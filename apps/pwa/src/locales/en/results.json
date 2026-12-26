@@ -14,5 +14,9 @@
   "longest_streak": "Longest unbroken run of correct answers: {{count}}.",
   "streak_warning": "One team held the turn for {{count}} questions in a row. If that keeps happening, turn on \"pass the turn after 3 in a row\" when hosting - otherwise the other teams spend the game watching.",
   "streak_ok": "The turn moved around, which is what you want.",
-  "done": "Done"
+  "done": "Done",
+  "no_category": "no category chosen",
+  "shared_title": "{{names}} share the win",
+  "teams_correct": "{{correct}} of {{total}} teams right",
+  "save_set": "Save the set \"{{name}}\""
 }

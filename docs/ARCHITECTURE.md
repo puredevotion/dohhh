@@ -2,16 +2,13 @@
 
 ## The one-paragraph version
 
-`packages/engine` is the game: pure TypeScript, no DOM, no React Native, no
+`packages/engine` is the game: pure TypeScript, no DOM, no
 sockets, no clock. `packages/net` moves signed events between devices.
-`apps/pwa` draws pixels with HeroUI. `apps/native` draws pixels with React
-Native. A game is a replicated, append-only, signed event log, and state is a
+`apps/pwa` draws pixels with HeroUI. A game is a replicated, append-only, signed event log, and state is a
 pure function of that log.
 
 ```
-        apps/pwa (React + HeroUI + PWA)      apps/native (Expo / RN)
-                     |                                |
-                     +----------------+---------------+
+                  apps/pwa (React + HeroUI + PWA)
                                       |
                              packages/net
                     trystero transport, anti-entropy sync,
@@ -23,29 +20,14 @@ pure function of that log.
 ```
 
 Dependencies point one way only. The engine imports nothing from net; net
-imports nothing from either app; neither app imports the other. `packages/engine`
+imports nothing from the app. `packages/engine`
 has three runtime dependencies (`@noble/curves`, `@noble/hashes`, `@scure/base`)
 and no platform imports at all, which is why the same rules can be trusted to
-produce the same answer in a browser, in Hermes and in a node test runner.
-
-## Why the split exists
-
-The brief asked for React Native **and** HeroUI **and** a PWA. HeroUI is
-React-DOM plus Tailwind; it does not render under React Native. The options were
-to fake it, to pick one and ignore the brief, or to make the disagreement
-structural. See [`ADVERSARIAL-REVIEW.md`](./ADVERSARIAL-REVIEW.md) R-7.
-
-Structural won: the rules moved down into a headless package and each surface
-became a shell over it. The engine is 100% of the rules and 0% of the pixels,
-which is the only thing that makes two front-ends defensible rather than merely
-expensive.
-
-The PWA is primary. A game you join by pointing a camera at someone's phone
-cannot ask for an App Store install in the middle of the invitation.
+produce the same answer in a browser and in a node test runner.
 
 ## What "no central server" actually means
 
-**True:** no server we run, no account, no matchmaking, no telemetry, and no
+**True:** no game server, no account, no matchmaking, no telemetry, and no
 copy of a game anywhere but on the players' devices. All game traffic is direct
 WebRTC datachannels between peers.
 
@@ -60,7 +42,7 @@ Consequences we accept and surface rather than hide:
 
 | Limit | Why | What the app does |
 | --- | --- | --- |
-| STUN-only, no TURN | A relay is a server, and we said there isn't one | Symmetric NAT and some carrier networks will not connect. The lobby says so after 15 s instead of spinning forever. |
+| TURN relay for some networks | Symmetric NAT and most mobile carriers block direct connections | `/turn`, a small Pages Function, hands out short-lived Cloudflare TURN credentials. Without its secrets the app is STUN-only and the lobby says so when nobody arrives. |
 | Full mesh, O(n^2) | Every peer holds a connection to every other | No cap in the engine, tested to 8 devices, lobby warns above 10. Host-relay star topology is the known fix if playtests demand it. |
 | Public relays | Somebody has to carry the handshake | If none are reachable, the app says that, plainly. |
 
@@ -127,14 +109,16 @@ downstream of a game event.
 
 A game is its log, so persisting the log persists the game: reload the tab
 mid-round and the app rejoins, then peers backfill anything missed. The
-`KeyValueStore` interface has three methods; the web implementation wraps
-`localStorage` and degrades to memory when a private-mode browser throws on
+web implementation wraps `localStorage`, keeps only the last game's log, and
+degrades to memory when a private-mode browser throws on
 write.
 
 ## Content packs
 
 Questions are a versioned pack with a content hash over the semantics (prompts,
 options, answers) and not the file, so reordering questions or renaming a pack
-does not invalidate a game in progress but editing an answer does. Join tickets
+does not invalidate a game in progress but editing an answer does. The hashes are
+checked in (`content/hashes.ts`) so a phone knows which pack a game uses, and
+therefore its language, before downloading it. Join tickets
 carry the first 16 hex characters of that hash; a mismatch is refused at the
 door with a readable message rather than discovered on turn nine.

@@ -13,17 +13,18 @@ import {
   makeEvent,
   openTeam,
   reduce,
-  SEED_PACK,
-  SEED_PACK_HASH,
+  PACK_HASHES,
   startGame,
   type CategoryId,
   type Difficulty,
+  type GameMode,
   type GameState,
   type Identity,
   type RulesConfig,
   type SignedEvent,
   type TeamId,
 } from '../src/index.js';
+import { SEED_PACK } from '../src/content/pack-en.js';
 
 /**
  * A whole game around one table, driven synchronously.
@@ -39,14 +40,15 @@ export class Table {
   readonly joinCode: string;
   private clock = 1_700_000_000_000;
 
-  constructor(usernames: readonly string[], rules?: Partial<RulesConfig>) {
+  constructor(usernames: readonly string[], rules?: Partial<RulesConfig>, mode: GameMode = 'dohhh') {
     this.identities = usernames.map((name, index) => createIdentity(name, seedFor(index)));
     const host = this.identities[0] as Identity;
     let created: EventLog | undefined;
     const game = createGame({
       identity: host,
       name: 'Test game',
-      packHash: SEED_PACK_HASH,
+      packHash: PACK_HASHES.en,
+      mode,
       ...(rules === undefined ? {} : { rules }),
       makeLog: (gameId) => {
         created = new EventLog(gameId);

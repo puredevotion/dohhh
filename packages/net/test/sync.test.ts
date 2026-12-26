@@ -12,14 +12,15 @@ import {
   joinTeam,
   makeEvent,
   openTeam,
-  SEED_PACK,
-  SEED_PACK_HASH,
+  PACK_HASHES,
   startGame,
   type GameId,
   type GameState,
   type Identity,
   type SignedEvent,
 } from '@dohhh/engine';
+import { SEED_PACK } from '@dohhh/engine/content/en';
+import { SEED_PACK_NL } from '@dohhh/engine/content/nl';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { discoverGame } from '../src/discover.js';
@@ -50,7 +51,7 @@ function twoDevices(): Fixture {
   const game = createGame({
     identity: host,
     name: 'Pub quiz',
-    packHash: SEED_PACK_HASH,
+    packHash: PACK_HASHES.en,
     makeLog: (gameId) => {
       hostLog = new EventLog(gameId);
       return hostLog;
@@ -174,6 +175,53 @@ describe('anti-entropy', () => {
   });
 });
 
+describe('peers that cannot play together', () => {
+  it('flags a peer on another pack, and clears the flag once no such peer is left', async () => {
+    const f = twoDevices();
+    f.mesh.settle();
+    const dutch = new GameSession({
+      identity: createIdentity('Joost', seed(3)),
+      pack: SEED_PACK_NL,
+      gameId: f.gameId,
+      joinCode: f.joinCode,
+      gossipIntervalMs: 0,
+      makeTransport: f.mesh.transportFactory,
+    });
+    f.mesh.settle();
+    expect(dutch.snapshot().peerVersionMismatch).toBe(true);
+    await f.hostSession.leave();
+    expect(dutch.snapshot().peerVersionMismatch).toBe(true);
+    await f.guestSession.leave();
+    expect(dutch.snapshot().peerVersionMismatch).toBe(false);
+  });
+});
+
+describe('returning with an empty log', () => {
+  it('is not ready to sign until its own earlier events are back', () => {
+    const f = twoDevices();
+    f.mesh.settle();
+    // Enough of the guest's own events that backfill needs more than one message.
+    for (let i = 0; i < 50; i += 1) f.guestSession.commit(announceOf(f.guestSession, f.guest));
+    f.mesh.settle();
+    void f.guestSession.leave();
+
+    const back = new GameSession({
+      identity: f.guest,
+      pack: SEED_PACK,
+      gameId: f.gameId,
+      joinCode: f.joinCode,
+      gossipIntervalMs: 0,
+      makeTransport: f.mesh.transportFactory,
+    });
+    const sizeWhenReady: number[] = [];
+    back.subscribe((snapshot) => {
+      if (back.readyToSign) sizeWhenReady.push(snapshot.logSize);
+    });
+    f.mesh.settle();
+    expect(sizeWhenReady[0]).toBe(f.hostSession.log.size);
+  });
+});
+
 describe('playing across two devices', () => {
   it('runs a full turn with the draw on one device and the answer on the other', () => {
     const f = twoDevices();
@@ -274,6 +322,17 @@ describe('discovery by join code', () => {
       joinCode: encodeJoinCode(999_999),
       timeoutMs: 20,
       makeTransport: mesh.transportFactory,
+    });
+    expect(result).toBeNull();
+  });
+
+  it('resolves, rather than throwing, when the transport fails before it is returned', async () => {
+    const result = await discoverGame({
+      joinCode: encodeJoinCode(999_999),
+      makeTransport: (options) => {
+        options.handlers.onStatus('failed', 'bad config');
+        return { selfPeerId: '', peerIds: () => [], send: () => undefined, leave: async () => undefined };
+      },
     });
     expect(result).toBeNull();
   });

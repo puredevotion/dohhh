@@ -10,6 +10,8 @@ import soloEn from '../locales/en/solo.json';
 import lobbyEn from '../locales/en/lobby.json';
 import playEn from '../locales/en/play.json';
 import resultsEn from '../locales/en/results.json';
+import quizEn from '../locales/en/quiz.json';
+import setsEn from '../locales/en/sets.json';
 
 import commonNl from '../locales/nl/common.json';
 import homeNl from '../locales/nl/home.json';
@@ -20,6 +22,8 @@ import soloNl from '../locales/nl/solo.json';
 import lobbyNl from '../locales/nl/lobby.json';
 import playNl from '../locales/nl/play.json';
 import resultsNl from '../locales/nl/results.json';
+import quizNl from '../locales/nl/quiz.json';
+import setsNl from '../locales/nl/sets.json';
 
 const LOCALE_KEY = 'dohhh.locale.v1';
 
@@ -37,11 +41,16 @@ const storedLocale = (() => {
   }
 })();
 
+// Screen readers pick a voice from this.
+i18next.on('languageChanged', (language) => {
+  if (typeof document !== 'undefined') document.documentElement.lang = language;
+});
+
 void i18next.use(initReactI18next).init({
   lng: storedLocale === 'nl' ? 'nl' : 'en',
   fallbackLng: 'en',
   defaultNS: 'common',
-  ns: ['common', 'home', 'onboarding', 'create', 'join', 'solo', 'lobby', 'play', 'results'],
+  ns: ['common', 'home', 'onboarding', 'create', 'join', 'solo', 'lobby', 'play', 'results', 'quiz', 'sets'],
   resources: {
     en: {
       common: commonEn,
@@ -53,6 +62,8 @@ void i18next.use(initReactI18next).init({
       lobby: lobbyEn,
       play: playEn,
       results: resultsEn,
+      quiz: quizEn,
+      sets: setsEn,
     },
     nl: {
       common: commonNl,
@@ -64,6 +75,8 @@ void i18next.use(initReactI18next).init({
       lobby: lobbyNl,
       play: playNl,
       results: resultsNl,
+      quiz: quizNl,
+      sets: setsNl,
     },
   },
   interpolation: { escapeValue: false },

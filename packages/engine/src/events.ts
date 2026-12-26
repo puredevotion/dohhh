@@ -1,27 +1,28 @@
 import { canonicalJson, sha256Hex } from './canonical.js';
 import type { Identity } from './identity.js';
 import { playerIdFromPublicKey, sign, verify } from './identity.js';
+import { newGameId } from './ids.js';
+import type { QuizEventBody } from './quiz.js';
 import type { RulesConfig } from './rules.js';
-import type { CategoryId, Difficulty, GameId, PlayerId, TeamId } from './types.js';
+import type { CategoryId, Difficulty, GameId, GameMode, PlayerId, TeamId } from './types.js';
 
 /**
  * Wire format version. Peers refuse to play across a mismatch rather than
  * discovering the incompatibility on turn nine (R-11).
  *
- * Bumped to 3 for `room/locked` and `player/kicked`: genuinely new,
- * wire-visible event variants (unlike `TurnRecord.chosenText`, which is
- * purely locally reducer-derived and never needed a bump) - an older peer's
- * `apply()` would hit its exhaustiveness `default` case and silently treat
- * either as an unknown-event rejection rather than actually moderating the
- * room, so the mismatch has to be refused at the door instead.
+ * Bumped to 5 when `game/created` gained `mode` and the pub quiz was added.
  */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 5;
 
 export type GameEventBody =
+  | QuizEventBody
   | {
       readonly type: 'game/created';
       readonly name: string;
       readonly joinCode: string;
+      /** The game id is a hash of host, join code and this, so nobody else can claim to be the host. */
+      readonly salt: string;
+      readonly mode: GameMode;
       readonly rules: RulesConfig;
       /** Content-pack hash. A peer with a different pack is refused at the door. */
       readonly packHash: string;
@@ -76,8 +77,6 @@ export type GameEventBody =
    * erase what already happened, which every peer's log already agrees on.
    */
   | { readonly type: 'player/kicked'; readonly targetId: PlayerId };
-
-export type GameEventType = GameEventBody['type'];
 
 /**
  * An event as it travels between peers.
@@ -159,45 +158,6 @@ export type EventRejection =
   | 'bad-signature';
 
 /**
- * The vocabulary for "why did this get refused" across the engine, in one
- * place rather than scattered per-caller, because it grew inconsistently
- * before this: {@link checkEvent}/{@link EventLog.insert} settled on a
- * closed set of short machine-readable codes (this type), while the
- * reducer's own rule checks (`apply()` in reducer.ts) return free-form
- * English sentences instead ('the acting team cannot draw its own
- * question'). Both are legitimate - the reducer's rules are numerous,
- * business-specific, and already human-readable by design; the log/event
- * layer's are few, structural, and better as stable codes a caller could
- * branch on. Rather than force one shape onto both (which would either
- * strip the reducer's readability or multiply the log layer's codes for no
- * reason), {@link explainRejection} is the single seam that turns *either*
- * kind into one consistent, presentable sentence - callers displaying a
- * rejection to a person go through here instead of hand-writing per-reason
- * copy at each call site.
- */
-export function explainRejection(reason: string): string {
-  const known: Readonly<Record<EventRejection | 'duplicate' | 'log-full', string>> = {
-    malformed: 'That message was not a valid event.',
-    'wrong-protocol': 'That device is running a different version of Dohhh.',
-    'wrong-game': 'That event belongs to a different game.',
-    'bad-id': 'That event was corrupted in transit.',
-    impersonation: 'That event was signed by a different key than it claims to be from.',
-    'bad-signature': 'That event failed its signature check.',
-    duplicate: 'Already have that one.',
-    'log-full': 'This game has grown too large to accept anything else.',
-  };
-  const explained = known[reason as keyof typeof known];
-  if (explained !== undefined) return explained;
-  // Anything else is one of the reducer's own rule-rejection strings, which
-  // are already written as a sentence fragment for a human (see apply() in
-  // reducer.ts) - just finish the sentence.
-  const trimmed = reason.trim();
-  if (trimmed.length === 0) return 'That did not go through.';
-  const capitalized = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
-  return /[.!?]$/.test(capitalized) ? capitalized : `${capitalized}.`;
-}
-
-/**
  * Full cryptographic check of an event received from the network. Returns the
  * reason for refusal, or `null` when the event is sound.
  *
@@ -212,11 +172,12 @@ export function checkEvent(event: SignedEvent, expectedGameId?: GameId): EventRe
     typeof event.id !== 'string' ||
     typeof event.sig !== 'string' ||
     typeof event.pub !== 'string' ||
+    !/^[0-9a-f]{64}$/.test(event.pub) ||
     typeof event.author !== 'string' ||
     typeof event.gameId !== 'string' ||
-    !Number.isInteger(event.seq) ||
+    !Number.isSafeInteger(event.seq) ||
     event.seq < 1 ||
-    !Number.isInteger(event.lamport) ||
+    !Number.isSafeInteger(event.lamport) ||
     event.lamport < 0 ||
     typeof event.body !== 'object' ||
     event.body === null ||
@@ -226,6 +187,7 @@ export function checkEvent(event: SignedEvent, expectedGameId?: GameId): EventRe
   }
   if (event.v !== PROTOCOL_VERSION) return 'wrong-protocol';
   if (expectedGameId !== undefined && event.gameId !== expectedGameId) return 'wrong-game';
+  if (!hasValidFields(event.body)) return 'malformed';
 
   let payload: string;
   try {
@@ -238,12 +200,102 @@ export function checkEvent(event: SignedEvent, expectedGameId?: GameId): EventRe
   }
   if (sha256Hex(payload) !== event.id) return 'bad-id';
   if (playerIdFromPublicKey(event.pub) !== event.author) return 'impersonation';
+  if (
+    event.body.type === 'game/created' &&
+    newGameId(event.author, event.body.joinCode, event.body.salt) !== event.gameId
+  ) {
+    return 'impersonation';
+  }
   if (!verify(event.sig, payload, event.pub)) return 'bad-signature';
   return null;
 }
 
-export function isValidEvent(event: SignedEvent, expectedGameId?: GameId): boolean {
-  return checkEvent(event, expectedGameId) === null;
+/** Longest string any event legitimately carries: a 64-character hash. */
+const MAX_FIELD_LENGTH = 64;
+/** Most questions a quiz master can report having looked at. */
+export const MAX_SEEN = 1_000;
+
+/**
+ * The types only describe honest peers. A field of the wrong type would be
+ * stored, gossiped and then crash every screen that renders it, on every reload.
+ */
+function hasValidFields(body: GameEventBody): boolean {
+  const text = (value: unknown): boolean =>
+    typeof value === 'string' && value.length <= MAX_FIELD_LENGTH;
+  const teamId = (value: unknown): boolean =>
+    typeof value === 'string' && /^team_[a-z2-7]{6}$/.test(value);
+  const count = (value: unknown): boolean => Number.isSafeInteger(value) && (value as number) >= 0;
+  const option = (value: unknown): boolean => count(value) && (value as number) <= 3;
+  switch (body.type) {
+    case 'game/created':
+      return (
+        text(body.name) &&
+        text(body.joinCode) &&
+        text(body.salt) &&
+        text(body.packHash) &&
+        (body.mode === 'dohhh' || body.mode === 'quiz') &&
+        typeof body.rules === 'object' &&
+        body.rules !== null
+      );
+    case 'player/joined':
+      return text(body.username);
+    case 'team/created':
+      return teamId(body.teamId) && text(body.name);
+    case 'team/joined':
+    case 'team/left':
+      return teamId(body.teamId);
+    case 'game/started':
+      return true;
+    case 'turn/drawn':
+      return Number.isSafeInteger(body.turnIndex) && text(body.nonce);
+    case 'turn/category':
+      return Number.isSafeInteger(body.turnIndex) && text(body.categoryId);
+    case 'turn/difficulty':
+      return Number.isSafeInteger(body.turnIndex) && text(body.difficulty);
+    case 'turn/answered':
+      return Number.isSafeInteger(body.turnIndex) && Number.isSafeInteger(body.chosenIndex);
+    case 'turn/timeout':
+      return Number.isSafeInteger(body.turnIndex);
+    case 'room/locked':
+      return typeof body.locked === 'boolean';
+    case 'player/kicked':
+      return text(body.targetId);
+    case 'quiz/set':
+      return text(body.setHash) && text(body.name);
+    case 'quiz/asked':
+      return (
+        count(body.index) &&
+        text(body.questionId) &&
+        text(body.category) &&
+        text(body.difficulty) &&
+        text(body.nonce) &&
+        typeof body.deciding === 'boolean'
+      );
+    case 'quiz/opened':
+      return count(body.index);
+    case 'quiz/answered':
+      return count(body.index) && option(body.chosenIndex);
+    case 'quiz/closed':
+      return (
+        count(body.index) &&
+        typeof body.answers === 'object' &&
+        body.answers !== null &&
+        Object.entries(body.answers).every(([id, chosen]) => teamId(id) && option(chosen))
+      );
+    case 'quiz/revealed':
+      return count(body.index) && option(body.correctIndex);
+    case 'quiz/master':
+      return (
+        text(body.targetId) &&
+        Array.isArray(body.seen) &&
+        body.seen.length <= MAX_SEEN &&
+        body.seen.every(text)
+      );
+    case 'quiz/finished':
+      return true;
+    default:
+      return false;
+  }
 }
 
 /**

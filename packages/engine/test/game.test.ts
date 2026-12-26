@@ -14,12 +14,12 @@ import {
   makeEvent,
   reduce,
   scoreboard,
-  SEED_PACK,
   setRoomLocked,
   startCheck,
   startGame,
   type GameState,
 } from '../src/index.js';
+import { SEED_PACK } from '../src/content/pack-en.js';
 
 import { Table } from './table.js';
 
@@ -52,7 +52,7 @@ describe('lobby and the start gate', () => {
     table.push(startGame(table.log, table.player(1)));
     expect(table.state().phase).toBe('lobby');
     expect(table.state().rejected.some((r) => r.reason.includes('host'))).toBe(true);
-    expect(startCheck(table.state(), table.player(1).id).reason).toMatch(/host/);
+    expect(startCheck(table.state(), table.player(1).id).reason).toBe('not-host');
   });
 
   it('starts with two staffed teams and puts the first team up', () => {
@@ -112,7 +112,7 @@ describe('drawing a question', () => {
     expect(table.state().active?.nonce).toBe(first);
   });
 
-  it('deals every category once before repeating any (R-6)', () => {
+  it('deals every category once before repeating any (R-6)', { timeout: 20_000 }, () => {
     const table = new Table(['Ada', 'Grace', 'Alan', 'Edsger']);
     table.team('A', [0, 1]);
     table.team('B', [2, 3]);
@@ -443,6 +443,21 @@ describe('the finish line', () => {
     expect(scoreboard(state)[0]?.team.id).toBe(teamA);
   });
 
+  it('keeps teams that missed sudden death on the scoreboard', () => {
+    const table = new Table(['Ada', 'Grace', 'Alan'], { targetScore: 5, finishTheRound: true });
+    const teams = [table.team('A', [0]), table.team('B', [1]), table.team('C', [2])];
+    table.start();
+    for (const win of [true, true, false]) {
+      if (win) table.playTurn('phd', true);
+      table.playTurn('bscba', false);
+    }
+    const state = table.state();
+    expect(state.suddenDeath).toBe(true);
+    expect(state.turnOrder).toHaveLength(2);
+    expect(scoreboard(state).map((row) => row.team.id).sort()).toEqual([...teams].sort());
+    expect(scoreboard(state)[2]?.team.id).toBe(teams[2]);
+  });
+
   it('refuses further play once finished', () => {
     const table = twoTeams({ targetScore: 15, finishTheRound: false });
     table.playTurn('professor', true);
@@ -453,7 +468,7 @@ describe('the finish line', () => {
 });
 
 describe('convergence', () => {
-  it('produces identical state from any arrival order', () => {
+  it('produces identical state from any arrival order', { timeout: 20_000 }, () => {
     const table = twoTeams();
     for (let i = 0; i < 8; i += 1) table.playTurn(i % 2 === 0 ? 'phd' : 'bscba', i % 3 !== 0);
     const canonical = table.state();

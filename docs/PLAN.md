@@ -1,5 +1,9 @@
 # Dohhh — Plan
 
+> **Historical.** This is the original plan, kept for its reasoning. The numbers
+> have moved on (first to 46, four tiers, 61 categories, no native app); the
+> README and the code are current.
+
 **Status:** v2, revised after the adversarial product review in
 [`ADVERSARIAL-REVIEW.md`](./ADVERSARIAL-REVIEW.md). Every ruling marked
 **[R-n]** below traces back to a finding in that document. Read the review

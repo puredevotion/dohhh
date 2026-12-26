@@ -15,5 +15,6 @@
   "rejoin_last_game": "Hervat mijn laatste spel",
   "betting_title": "Zo verloopt een ronde",
   "betting_description": "Een tegenstander legt je drie willekeurig getrokken categorieën voor - die kiest hij niet zelf en kan je dus niet sturen. Jij kiest er één, en gokt vervolgens hoe moeilijk een vraag je aandurft. Goed, en je houdt de beurt en incasseert de punten hieronder. Fout, en het kost je punten, en de beurt gaat door.",
-  "betting_rules": "Het laagste niveau mag maximaal drie keer op een rij gespeeld worden, daarna gaat de beurt hoe dan ook door. Het team dat als eerste {{target}} bereikt, wint."
+  "betting_rules": "Het laagste niveau mag maximaal drie keer op een rij gespeeld worden, daarna gaat de beurt hoe dan ook door. Het team dat als eerste {{target}} bereikt, wint.",
+  "question_sets": "Vragensets"
 }

@@ -12,7 +12,7 @@ import type { Room } from 'trystero/nostr';
  *
  * The limits of that, stated rather than buried (R-15, R-19):
  *  - STUN-only would leave symmetric NAT and most carrier networks unable to
- *    connect at all, so a TURN relay is configured below as a fallback path
+ *    connect at all, so a TURN relay is used as a fallback path
  *    for exactly that case - the in-the-room, shared-Wi-Fi case still
  *    connects directly and never touches it.
  *  - The mesh is O(n^2). Tested to 8 devices. Above ~10 the lobby warns.
@@ -21,36 +21,29 @@ import type { Room } from 'trystero/nostr';
 export const APP_ID = 'dohhh-mesh-v1';
 
 /**
- * Fallback relay for when direct P2P can't be established - symmetric NAT,
- * most cellular carriers, or players split across different networks
- * entirely (one on Wi-Fi, one on 5G). WebRTC only uses this path when direct
- * and STUN-assisted connection attempts fail, so it costs nothing on a
- * shared network. Two independent free-tier providers, so a browser tries
- * both rather than depending on either one's uptime alone - neither pair is
- * a secret, since a browser-only app has nowhere to keep one and this ships
- * in the client bundle either way.
+ * How devices find a path to each other. STUN alone covers a shared network;
+ * TURN relays the rest (symmetric NAT, most mobile carriers), and WebRTC only
+ * uses it when a direct path fails.
  *
- * Firefox warns - and measurably slows ICE gathering - once a config holds
- * five or more urls in total. Trystero's own peer.mjs unconditionally
- * prepends four default public STUN servers to whatever `turnConfig` holds
- * (`defaultIceServers.concat(turnConfig ?? [])`), so passing TURN servers via
- * `turnConfig` guarantees crossing that threshold the moment there's even one
- * TURN url - reducing this list's own url count never touched the real
- * cause. Passing a complete `iceServers` list via `rtcConfig` instead avoids
- * that merge entirely (object spread means `rtcConfig` wins), trading the
- * four defaults for one STUN entry plus one url per TURN provider - a UDP
- * primary from one, a TCP/TLS fallback from the other, so restrictive
- * networks that block one transport still have a path through the other.
+ * TURN needs credentials, and anything in this bundle is public. So they are
+ * short-lived and fetched before connecting, see `setTurnServers`.
+ *
+ * Passed as `rtcConfig.iceServers` rather than trystero's `turnConfig`, which
+ * always adds four STUN servers of its own: Firefox slows down at five urls.
  */
-const ICE_SERVERS: { urls: string; username?: string; credential?: string }[] = [
-  { urls: 'stun:stun.cloudflare.com:3478' },
-  { urls: 'turn:free.expressturn.com:3478', username: '000000002102686914', credential: '3IKoQJiNR4nqwoGkzwjscX68lC4=' },
-  {
-    urls: 'turns:global.relay.metered.ca:443?transport=tcp',
-    username: '5c0e0a6595f967157b857768',
-    credential: 'ssGPvnFuhAjmbsED',
-  },
-];
+const STUN_SERVER: IceServer = { urls: 'stun:stun.cloudflare.com:3478' };
+let iceServers: readonly IceServer[] = [STUN_SERVER];
+
+export interface IceServer {
+  readonly urls: string | readonly string[];
+  readonly username?: string;
+  readonly credential?: string;
+}
+
+/** Used by every connection opened from now on. */
+export function setTurnServers(servers: readonly IceServer[]): void {
+  iceServers = [STUN_SERVER, ...servers];
+}
 
 /**
  * Trystero derives a "random" 5-relay subset from APP_ID, but that derivation
@@ -119,7 +112,7 @@ export function createTransport(options: TransportOptions): Transport {
       {
         appId: APP_ID,
         relayConfig: { urls: RELAY_URLS },
-        rtcConfig: { iceServers: ICE_SERVERS },
+        rtcConfig: { iceServers: iceServers as RTCIceServer[] },
         ...(options.password === undefined ? {} : { password: options.password }),
       },
       options.roomId,

@@ -2,7 +2,7 @@ import { ed25519 } from '@noble/curves/ed25519.js';
 import { bytesToHex, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 
 import { sha256Bytes, toBase32 } from './canonical.js';
-import type { Player, PlayerId } from './types.js';
+import type { PlayerId } from './types.js';
 
 /**
  * There is no account server, so identity is a keypair the device generates and
@@ -17,9 +17,6 @@ export interface Identity {
   /** Hex Ed25519 secret key. Never leaves the device; never enters an event. */
   readonly secretKey: string;
 }
-
-/** Serialisable identity minus the secret - safe to log, ship or display. */
-export type PublicIdentity = Player;
 
 export const PLAYER_ID_PREFIX = 'dh_';
 const PLAYER_ID_BODY_LENGTH = 12;
@@ -42,10 +39,6 @@ export function createIdentity(username: string, secretKeyHex?: string): Identit
 
 export function withUsername(identity: Identity, username: string): Identity {
   return { ...identity, username: normalizeUsername(username) };
-}
-
-export function toPublicIdentity(identity: Identity): PublicIdentity {
-  return { id: identity.id, username: identity.username, publicKey: identity.publicKey };
 }
 
 export function sign(message: string, secretKeyHex: string): string {

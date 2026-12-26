@@ -1,6 +1,6 @@
 # Cloudflare Pages header rules. The only thing that matters here is that the
-# service worker and the shell are never served stale: registerType is
-# 'autoUpdate', and a cached sw.js would pin a device to an old question pack,
+# service worker and the shell are never served stale: the app
+# offers updates by comparing it, and a cached sw.js would pin a device to an old question pack,
 # which the protocol then refuses to play against a device on the new one.
 
 /sw.js

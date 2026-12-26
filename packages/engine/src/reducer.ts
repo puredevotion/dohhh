@@ -1,6 +1,16 @@
 import { CATEGORY_IDS } from './categories.js';
 import type { GameEventBody, SignedEvent } from './events.js';
 import { pickFromPool, presentQuestion, questionById, selectQuestion } from './pack.js';
+import {
+  applyQuiz,
+  appointMaster,
+  createQuiz,
+  enterContest,
+  isQuizEvent,
+  leadingTeams,
+  questionPending,
+  type QuizState,
+} from './quiz.js';
 import { createRng } from './rng.js';
 import type { RulesConfig } from './rules.js';
 import { DIFFICULTY_TIERS, normalizeRules } from './rules.js';
@@ -69,6 +79,8 @@ export interface GameState {
   readonly locked: boolean;
   /** Players the host has kicked. Every future event from one of these ids is refused. */
   readonly bannedIds: readonly PlayerId[];
+  /** Null in every game that is not a pub quiz. */
+  readonly quiz: QuizState | null;
   /** Events the reducer refused, with a reason. Surfaced for debugging, not play. */
   readonly rejected: readonly { readonly id: string; readonly reason: string }[];
 }
@@ -146,6 +158,7 @@ function createState(event: SignedEvent, body: Extract<GameEventBody, { type: 'g
     winnerTeamId: null,
     locked: false,
     bannedIds: [],
+    quiz: body.mode === 'quiz' ? createQuiz(event.author) : null,
     rejected: [],
   };
 }
@@ -162,6 +175,12 @@ function apply(state: GameState, event: SignedEvent, pack: ContentPack): GameSta
   // your next player/joined," which is not a ban.
   if (state.bannedIds.includes(author)) return 'you have been removed from this game by the host';
 
+  const { quiz } = state;
+  if (isQuizEvent(body)) {
+    return quiz === null ? 'not a pub quiz' : applyQuiz(state, quiz, author, body);
+  }
+  if (quiz !== null && body.type.startsWith('turn/')) return 'a pub quiz has no turns';
+
   switch (body.type) {
     case 'game/created':
       return 'duplicate game/created';
@@ -176,7 +195,7 @@ function apply(state: GameState, event: SignedEvent, pack: ContentPack): GameSta
       const players = { ...state.players, [author]: player };
       const onTeam = state.teams.some((t) => t.memberIds.includes(author));
       const spectatorIds =
-        known || onTeam || state.spectatorIds.includes(author)
+        known || onTeam || author === quiz?.masterId || state.spectatorIds.includes(author)
           ? state.spectatorIds
           : [...state.spectatorIds, author];
       return { ...state, players, spectatorIds };
@@ -184,7 +203,7 @@ function apply(state: GameState, event: SignedEvent, pack: ContentPack): GameSta
 
     case 'team/created': {
       if (state.players[author] === undefined) return 'unknown player';
-      if (state.phase !== 'lobby' && !state.rules.allowLateJoin) return 'game already started';
+      if (state.phase !== 'lobby' && quiz === null && !state.rules.allowLateJoin) return 'game already started';
       if (state.teams.some((t) => t.id === body.teamId)) return 'team id taken';
       const team: Team = { id: body.teamId, name: body.name, memberIds: [] };
       return { ...state, teams: [...state.teams, team] };
@@ -192,18 +211,21 @@ function apply(state: GameState, event: SignedEvent, pack: ContentPack): GameSta
 
     case 'team/joined': {
       if (state.players[author] === undefined) return 'unknown player';
-      if (state.phase !== 'lobby' && !state.rules.allowLateJoin) return 'game already started';
+      if (state.phase !== 'lobby' && quiz === null && !state.rules.allowLateJoin) return 'game already started';
+      if (author === quiz?.masterId) return 'the quiz master is not on a team';
+      if (quiz !== null && questionPending(quiz)) return 'wait for the next question';
       if (!state.teams.some((t) => t.id === body.teamId)) return 'no such team';
       const teams = state.teams.map((team) =>
         team.id === body.teamId
           ? { ...team, memberIds: dedupe([...team.memberIds, author]) }
           : { ...team, memberIds: team.memberIds.filter((id) => id !== author) },
       );
-      return {
+      const next = {
         ...state,
         teams,
         spectatorIds: state.spectatorIds.filter((id) => id !== author),
       };
+      return quiz === null ? next : enterContest(next, body.teamId);
     }
 
     case 'team/left': {
@@ -392,12 +414,13 @@ function apply(state: GameState, event: SignedEvent, pack: ContentPack): GameSta
         ...team,
         memberIds: team.memberIds.filter((id) => id !== body.targetId),
       }));
-      return {
+      const next = {
         ...state,
         teams,
         spectatorIds: state.spectatorIds.filter((id) => id !== body.targetId),
         bannedIds: [...state.bannedIds, body.targetId],
       };
+      return quiz?.masterId === body.targetId ? appointMaster(next, quiz, state.hostId) : next;
     }
 
     default: {
@@ -508,12 +531,6 @@ function maybeFinish(state: GameState): GameState {
     streak: 0,
     endgameArmedRound: state.roundIndex,
   };
-}
-
-function leadingTeams(state: GameState): TeamId[] {
-  let best = Number.NEGATIVE_INFINITY;
-  for (const id of state.turnOrder) best = Math.max(best, state.scores[id] ?? 0);
-  return state.turnOrder.filter((id) => (state.scores[id] ?? 0) === best);
 }
 
 /**

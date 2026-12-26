@@ -1,4 +1,4 @@
-import { encodeJoinCode, PROTOCOL_VERSION, randomJoinCode, SEED_PACK_HASH } from '@dohhh/engine';
+import { encodeJoinCode, PROTOCOL_VERSION, randomJoinCode, PACK_HASHES } from '@dohhh/engine';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -6,7 +6,6 @@ import {
   checkTicket,
   decodeTicket,
   encodeTicket,
-  explainRefusal,
   parseScanned,
   ticketUrl,
 } from '../src/ticket.js';
@@ -19,7 +18,7 @@ const ticketFor = (overrides: Partial<Parameters<typeof buildTicket>[0]> = {}) =
   buildTicket({
     gameId: 'game_abcdefghij',
     joinCode: FIXED_CODE,
-    packHash: SEED_PACK_HASH,
+    packHash: PACK_HASHES.en,
     ...overrides,
   });
 
@@ -43,7 +42,7 @@ describe('join tickets', () => {
   it('truncates the pack hash rather than carrying all 64 hex chars', () => {
     const ticket = ticketFor();
     expect(ticket.packHash).toHaveLength(16);
-    expect(SEED_PACK_HASH.startsWith(ticket.packHash)).toBe(true);
+    expect(PACK_HASHES.en.startsWith(ticket.packHash)).toBe(true);
   });
 
   it('rejects junk instead of throwing', () => {
@@ -92,21 +91,19 @@ describe('scanning', () => {
 
 describe('refusal at the door', () => {
   it('accepts a matching ticket', () => {
-    expect(checkTicket(ticketFor(), { packHash: SEED_PACK_HASH })).toBeNull();
+    expect(checkTicket(ticketFor(), { packHash: PACK_HASHES.en })).toBeNull();
   });
 
   it('refuses a different content pack (R-11)', () => {
     const refusal = checkTicket(ticketFor(), { packHash: 'f'.repeat(64) });
     expect(refusal).toBe('pack-mismatch');
-    expect(explainRefusal(refusal ?? 'pack-mismatch')).toMatch(/question pack/);
   });
 
   it('refuses a different wire protocol', () => {
     const refusal = checkTicket(ticketFor(), {
-      packHash: SEED_PACK_HASH,
+      packHash: PACK_HASHES.en,
       protocol: PROTOCOL_VERSION + 1,
     });
     expect(refusal).toBe('protocol-mismatch');
-    expect(explainRefusal(refusal ?? 'protocol-mismatch')).toMatch(/update/);
   });
 });

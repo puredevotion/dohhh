@@ -9,7 +9,10 @@ import { Join } from './screens/Join.jsx';
 import { Lobby } from './screens/Lobby.jsx';
 import { Onboarding } from './screens/Onboarding.jsx';
 import { Play } from './screens/Play.jsx';
+import { Quiz } from './screens/Quiz.jsx';
 import { Results } from './screens/Results.jsx';
+import { SetEditor } from './screens/SetEditor.jsx';
+import { Sets } from './screens/Sets.jsx';
 import { Solo } from './screens/Solo.jsx';
 import { Notice } from './ui/atoms.jsx';
 
@@ -120,11 +123,16 @@ export function App(): ReactNode {
         return <Join />;
       case '/solo':
         return <Solo />;
+      case '/sets':
+        return <Sets />;
+      case '/sets/edit':
+        return <SetEditor />;
       case '/lobby':
       case '/play':
       case '/results':
         if (state === null || state.phase === 'lobby') return <Lobby />;
-        return state.phase === 'playing' ? <Play /> : <Results />;
+        if (state.phase === 'finished') return <Results />;
+        return state.quiz === null ? <Play /> : <Quiz />;
       default:
         return <Home />;
     }

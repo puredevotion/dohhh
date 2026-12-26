@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 
 import { useSWUpdate } from './lib/swUpdate.js';
@@ -33,6 +34,7 @@ export function UpdatePrompt(): ReactNode {
     },
   });
 
+  const { t } = useTranslation('common');
   const [snoozed, setSnoozed] = useState(false);
   const snoozeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -51,7 +53,7 @@ export function UpdatePrompt(): ReactNode {
   return (
     <div className="fixed inset-x-0 bottom-0 z-50 flex items-center justify-between gap-3 border-t border-border/40 bg-surface px-4 py-3 text-sm shadow-lg">
       <span className="text-default-foreground">
-        A newer version is ready. Everyone should update before you start.
+        {t('update.ready')}
       </span>
       <div className="flex shrink-0 items-center gap-2">
         <button
@@ -63,14 +65,14 @@ export function UpdatePrompt(): ReactNode {
             snoozeTimer.current = setTimeout(() => setSnoozed(false), SNOOZE_MS);
           }}
         >
-          Later
+          {t('update.later')}
         </button>
         <button
           type="button"
           className="rounded-lg bg-accent px-3 py-1.5 font-medium text-white"
           onClick={() => void updateServiceWorker(true)}
         >
-          Update now
+          {t('update.now')}
         </button>
       </div>
     </div>

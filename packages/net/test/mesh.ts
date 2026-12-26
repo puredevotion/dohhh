@@ -41,7 +41,7 @@ export class FakeMesh {
       this.nodes.get(existing)?.onStatus('connected');
       options.handlers.onPeerJoin(existing);
     }
-    options.handlers.onStatus(room.size > 1 ? 'connected' : 'alone');
+    options.handlers.onStatus(room.size > 1 ? 'connected' : 'connecting');
 
     return {
       selfPeerId: peerId,
@@ -55,7 +55,7 @@ export class FakeMesh {
         this.nodes.delete(peerId);
         for (const other of room) {
           this.nodes.get(other)?.onPeerLeave(peerId);
-          this.nodes.get(other)?.onStatus(room.size > 0 ? 'connected' : 'alone');
+          this.nodes.get(other)?.onStatus(room.size > 1 ? 'connected' : 'alone');
         }
       },
     };

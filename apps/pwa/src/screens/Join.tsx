@@ -1,12 +1,13 @@
-import { completeWord, isValidJoinCode, WORDS_PER_CODE } from '@dohhh/engine';
+import { isValidJoinCode, WORDS_PER_CODE } from '@dohhh/engine';
 import { parseScanned } from '@dohhh/net';
-import { Button, Card, Input, Spinner } from '@heroui/react';
+import { Button, Card, Spinner } from '@heroui/react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { navigate, useRoute } from '../lib/router.js';
 import { useApp } from '../lib/store.js';
 import { ActionBar, Notice, Screen } from '../ui/atoms.jsx';
+import { CodeInput } from '../ui/codeInput.jsx';
 import { QrCamera } from '../ui/qr.jsx';
 
 export function Join(): ReactNode {
@@ -15,6 +16,7 @@ export function Join(): ReactNode {
   const route = useRoute();
   const joinByCode = useApp((s) => s.joinByCode);
   const joinByTicket = useApp((s) => s.joinByTicket);
+  const cancelJoin = useApp((s) => s.cancelJoin);
   const busy = useApp((s) => s.busy);
   const error = useApp((s) => s.error);
   const dismissError = useApp((s) => s.dismissError);
@@ -31,6 +33,10 @@ export function Join(): ReactNode {
     const ticket = parseScanned(ticketParam);
     if (ticket !== null) void joinByTicket(ticket);
   }, [ticketParam, identity, joinByTicket]);
+
+  // Leaving this screen gives up on the join, or a late answer would replace
+  // whatever game was started in the meantime.
+  useEffect(() => cancelJoin, [cancelJoin]);
 
   const code = words.map((w) => w.trim().toLowerCase()).join('-');
   const codeReady = isValidJoinCode(code);
@@ -70,7 +76,10 @@ export function Join(): ReactNode {
       {busy !== null && (
         <div className="flex items-center gap-3 rounded-xl border border-border/40 px-4 py-3">
           <Spinner size="sm" />
-          <span className="text-sm text-default-foreground">{busy}</span>
+          <span className="flex-1 text-sm text-default-foreground">{busy}</span>
+          <Button variant="ghost" size="sm" onPress={cancelJoin}>
+            {t('cancel')}
+          </Button>
         </div>
       )}
 
@@ -88,16 +97,7 @@ export function Join(): ReactNode {
             <Card.Description>{t('four_words_description')}</Card.Description>
           </Card.Header>
           <Card.Content className="flex flex-col gap-3">
-            {words.map((word, index) => (
-              <WordField
-                key={index}
-                position={index + 1}
-                value={word}
-                onChange={(next) =>
-                  setWords((current) => current.map((w, i) => (i === index ? next : w)))
-                }
-              />
-            ))}
+            <CodeInput words={words} onChange={setWords} />
           </Card.Content>
         </Card>
       )}
@@ -119,54 +119,5 @@ export function Join(): ReactNode {
         </Button>
       </ActionBar>
     </Screen>
-  );
-}
-
-/**
- * One word, with completions. Typing four dictionary words on a phone keyboard
- * is the failure point of every code-based join flow, so each field offers the
- * matching words as soon as two letters are in.
- */
-function WordField({
-  position,
-  value,
-  onChange,
-}: {
-  position: number;
-  value: string;
-  onChange: (next: string) => void;
-}): ReactNode {
-  const { t } = useTranslation('join');
-  const matches = value.trim().length >= 2 ? completeWord(value, 4) : [];
-  const exact = matches.length === 1 && matches[0] === value.trim().toLowerCase();
-
-  return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-center gap-2">
-        <span className="w-4 shrink-0 text-center font-mono text-xs text-muted">
-          {position}
-        </span>
-        <Input
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          placeholder={t('word_placeholder')}
-          aria-label={t('word_label', { position })}
-          autoComplete="off"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          fullWidth
-        />
-      </div>
-      {matches.length > 0 && !exact && (
-        <div className="ml-6 flex flex-wrap gap-1.5">
-          {matches.map((match) => (
-            <Button key={match} variant="ghost" size="sm" onPress={() => onChange(match)}>
-              {match}
-            </Button>
-          ))}
-        </div>
-      )}
-    </div>
   );
 }

@@ -9,5 +9,12 @@
   "word_label": "Word {{position}} of the join code",
   "word_placeholder": "word",
   "join_this_game": "Join this game",
-  "enter_all_four_words": "Enter all four words"
+  "enter_all_four_words": "Enter all four words",
+  "looking": "Looking for that game...",
+  "cancel": "Cancel",
+  "nobody_answered": "No game answered on that code. Check the words, and check the host has the lobby open.",
+  "refusal": {
+    "protocol-mismatch": "That game is running a different version of Dohhh. Update both devices before you play.",
+    "pack-mismatch": "That game uses questions this device does not have. Update both devices before you play."
+  }
 }

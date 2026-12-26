@@ -10,7 +10,6 @@
     "final_round": "Final round: someone has crossed the line, so everyone gets an equal number of turns.",
     "round": "Round {{round}}, first to {{target}}"
   },
-  "dismiss": "Dismiss",
   "watching_notice": "You are watching this one. You will be able to join a team for the next game.",
   "unexpected_peer_one": "{{deviceCount}} devices connected but only {{knownPlayers}} known player. Someone may be watching who never joined - the join code is the only lock this game has.",
   "unexpected_peer_other": "{{deviceCount}} devices connected but only {{knownPlayers}} known players. Someone may be watching who never joined - the join code is the only lock this game has.",

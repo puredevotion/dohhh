@@ -1,7 +1,7 @@
 {
-  // Cloudflare Pages project for the Dohhh PWA. There is no Worker and no
-  // Function here - Pages is being used as a plain static host that happens to
-  // come with a real certificate, which the P2P layer requires (see the README
+  // Cloudflare Pages project for the Dohhh PWA. Pages is a plain static host
+  // here, plus one Function (functions/turn.ts) for TURN credentials. It
+  // comes with a real certificate, which the P2P layer requires (see the README
   // section "Getting it onto your friends' phones").
   //
   // Deploy with ../../scripts/deploy-pages.sh, which verifies the tree first

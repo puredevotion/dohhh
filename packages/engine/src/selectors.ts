@@ -1,15 +1,13 @@
-import { categoryById } from './categories.js';
 import { usernamesConfusable } from './identity.js';
 import type { PresentedQuestion } from './pack.js';
 import { presentQuestion, questionById } from './pack.js';
 import type { GameState } from './reducer.js';
 import { currentTeamId } from './reducer.js';
-import { DIFFICULTY_TIERS } from './rules.js';
-import type { Category, ContentPack, PlayerId, Team, TeamId, TurnRecord } from './types.js';
+import type { ContentPack, PlayerId, Team, TeamId } from './types.js';
 
 /**
  * Read-only views over {@link GameState}. Kept here rather than in a component
- * so the PWA and the React Native shell answer "whose turn is it" the same way.
+ * so every screen answers "whose turn is it" the same way.
  */
 
 export function teamOf(state: GameState, playerId: PlayerId): Team | undefined {
@@ -34,11 +32,6 @@ export function isActingPlayer(state: GameState, playerId: PlayerId): boolean {
 /** True once the host has kicked this player - every future event from them is refused. */
 export function isBanned(state: GameState, playerId: PlayerId): boolean {
   return state.bannedIds.includes(playerId);
-}
-
-/** Host-only: whether this device may lock the room or kick another player. */
-export function canModerate(state: GameState, playerId: PlayerId): boolean {
-  return playerId === state.hostId;
 }
 
 export interface ConfusablePair {
@@ -106,29 +99,12 @@ export function canAnswer(state: GameState, playerId: PlayerId): boolean {
   return isActingPlayer(state, playerId);
 }
 
-export function activeCategory(state: GameState): Category | undefined {
-  const categoryId = state.active?.categoryId;
-  return categoryId == null ? undefined : categoryById(categoryId);
-}
-
 export function activeQuestion(state: GameState, pack: ContentPack): PresentedQuestion | null {
   const active = state.active;
   if (active === null || active.questionId === null) return null;
   const question = questionById(pack, active.questionId);
   if (question === undefined) return null;
   return presentQuestion(question, active.nonce);
-}
-
-/**
- * Milliseconds allowed for the current step, from the tier table. `null`
- * before a difficulty is chosen - there is no tier to time yet, and
- * defaulting to one tier's duration would hand a caller a number that looks
- * meaningful but isn't (a countdown UI built against it would show a real
- * but wrong number rather than "not timed yet").
- */
-export function activeTimeoutMs(state: GameState): number | null {
-  const difficulty = state.active?.difficulty;
-  return difficulty == null ? null : DIFFICULTY_TIERS[difficulty].timeoutMs;
 }
 
 export interface ScoreRow {
@@ -143,10 +119,14 @@ export interface ScoreRow {
 
 export function scoreboard(state: GameState): ScoreRow[] {
   const acting = currentTeamId(state);
-  const ids = state.turnOrder.length > 0 ? state.turnOrder : state.teams.map((t) => t.id);
+  // Sudden death shrinks turnOrder to the tied teams, so list everyone who has a
+  // score, with the teams still in contention first.
+  const scored = Object.keys(state.scores);
+  const ids = scored.length > 0 ? scored : state.teams.map((t) => t.id);
+  const out = (id: TeamId): number => (state.turnOrder.includes(id) ? 0 : 1);
   const rows = ids
     .map((id) => ({ id, score: state.scores[id] ?? 0 }))
-    .sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : 1));
+    .sort((a, b) => out(a.id) - out(b.id) || b.score - a.score || (a.id < b.id ? -1 : 1));
   const best = rows[0]?.score ?? 0;
   return rows.flatMap((row, index) => {
     const team = teamById(state, row.id);
@@ -166,37 +146,18 @@ export function scoreboard(state: GameState): ScoreRow[] {
 
 export interface StartCheck {
   readonly ready: boolean;
-  readonly reason: string | null;
+  readonly reason: 'started' | 'not-host' | 'needs-teams' | null;
+  /** Teams with at least one player on them. */
+  readonly staffed: number;
 }
 
-/** Why the start button is disabled, in words a human can act on. */
+/** Whether the start button works, and why not. The app puts the reason into words. */
 export function startCheck(state: GameState, playerId: PlayerId): StartCheck {
-  if (state.phase !== 'lobby') return { ready: false, reason: 'The game has already started.' };
-  if (playerId !== state.hostId) return { ready: false, reason: 'Only the host can start the game.' };
-  const staffed = state.teams.filter((team) => team.memberIds.length > 0);
-  if (staffed.length < state.rules.minTeams) {
-    return {
-      ready: false,
-      reason: `Needs ${state.rules.minTeams} teams with at least one player each - ${staffed.length} so far.`,
-    };
-  }
-  return { ready: true, reason: null };
-}
-
-/**
- * The results-screen standings. Currently identical to {@link scoreboard} -
- * kept as its own named export because "final standings" and "live
- * scoreboard" are a different question to a caller even when today's answer
- * happens to be the same rows, and a results screen wanting to diverge later
- * (e.g. sorting ties differently once the game is over) has somewhere to do
- * it without touching the live-game selector.
- */
-export function finalStandings(state: GameState): ScoreRow[] {
-  return scoreboard(state);
-}
-
-export function historyForTeam(state: GameState, teamId: TeamId): TurnRecord[] {
-  return state.history.filter((record) => record.teamId === teamId);
+  const staffed = state.teams.filter((team) => team.memberIds.length > 0).length;
+  if (state.phase !== 'lobby') return { ready: false, reason: 'started', staffed };
+  if (playerId !== state.hostId) return { ready: false, reason: 'not-host', staffed };
+  if (staffed < state.rules.minTeams) return { ready: false, reason: 'needs-teams', staffed };
+  return { ready: true, reason: null, staffed };
 }
 
 /**

@@ -1,5 +1,6 @@
 import { roomIdFromJoinCode, type GameId } from '@dohhh/engine';
 
+import type { Transport } from './transport.js';
 import { createTransport } from './transport.js';
 
 /**
@@ -23,33 +24,37 @@ export interface Discovery {
 export interface DiscoverOptions {
   readonly joinCode: string;
   readonly timeoutMs?: number;
+  /** Gives up early, resolving to `null`. */
+  readonly signal?: AbortSignal;
   readonly makeTransport?: typeof createTransport;
 }
 
 export function discoverGame(options: DiscoverOptions): Promise<Discovery | null> {
-  // 5 minutes: generous on purpose. A wrong code fails fast via the 'failed'
-  // status below (an unreachable relay), so this ceiling only matters for a
-  // *correct* code where the host device just hasn't opened the game yet -
-  // someone still setting up, or fetching their phone from another room. The
-  // UI's own "still nobody here" messaging (StalledWarning) kicks in well
-  // before this at 2 minutes; this is the hard stop behind it, not the thing
-  // a player is expected to wait out.
-  const timeoutMs = options.timeoutMs ?? 300_000;
+  // A wrong code looks exactly like an empty room, so this is how long a typo
+  // costs. A real host answers within a few seconds.
+  const timeoutMs = options.timeoutMs ?? 30_000;
   const make = options.makeTransport ?? createTransport;
 
   return new Promise<Discovery | null>((resolve) => {
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    // Null while `make` runs: a transport can report 'failed' before it returns.
+    let transport: Transport | null = null;
 
     const finish = (result: Discovery | null): void => {
       if (settled) return;
       settled = true;
       if (timer !== null) clearTimeout(timer);
-      transport.leave();
-      resolve(result);
+      options.signal?.removeEventListener('abort', onAbort);
+      // Wait for the room to close, so the caller can join it for real.
+      void Promise.resolve(transport?.leave())
+        .catch(() => undefined)
+        .then(() => resolve(result));
     };
 
-    const transport = make({
+    const onAbort = (): void => finish(null);
+
+    transport = make({
       roomId: roomIdFromJoinCode(options.joinCode),
       password: options.joinCode,
       handlers: {
@@ -67,7 +72,13 @@ export function discoverGame(options: DiscoverOptions): Promise<Discovery | null
       },
     });
 
+    if (settled) {
+      void transport.leave();
+      return;
+    }
     timer = setTimeout(() => finish(null), timeoutMs);
+    options.signal?.addEventListener('abort', onAbort);
+    if (options.signal?.aborted) finish(null);
   });
 }
 

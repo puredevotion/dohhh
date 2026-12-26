@@ -8,16 +8,13 @@ import {
   createIdentity,
   drawTurn,
   EventLog,
-  explainRejection,
   joinTeam as joinTeamEvent,
   kickPlayer as kickPlayerEvent,
   leaveTeam as leaveTeamEvent,
-  newTeamId,
+  makeEvent,
+  MAX_SEEN,
   openTeam,
-  SEED_PACK,
-  SEED_PACK_HASH,
-  SEED_PACK_NL,
-  SEED_PACK_NL_HASH,
+  PACK_HASHES,
   setRoomLocked as setRoomLockedEvent,
   startGame,
   withUsername,
@@ -25,24 +22,28 @@ import {
   type ContentPack,
   type Difficulty,
   type GameId,
+  type GameMode,
   type Identity,
   type Locale,
   type PlayerId,
+  type QuestionId,
+  type QuestionSet,
+  type QuizEventBody,
   type RulesConfig,
   type SignedEvent,
   type TeamId,
 } from '@dohhh/engine';
 import {
-  buildTicket,
   checkTicket,
   createLocalTransport,
   discoverGame,
-  explainRefusal,
+  forgetOtherGames,
   GameSession,
   loadEvents,
   loadIdentity,
   saveEvents,
   saveIdentity,
+  TICKET_VERSION,
   webStore,
   type JoinTicket,
   type SessionSnapshot,
@@ -50,25 +51,18 @@ import {
 import { create } from 'zustand';
 
 import { i18n } from './i18n.js';
+import { loadPack, localeForHash } from './packs.js';
+import { findOwnSet } from './questionSets.js';
 import { navigate } from './router.js';
+import { loadTurnServers } from './turn.js';
 
 const LAST_GAME_KEY = 'dohhh.lastGame.v1';
 const LOCALE_KEY = 'dohhh.locale.v1';
 
-/** The content pack for a given locale - question text differs, everything else about the game does not. */
-export function packFor(locale: Locale): ContentPack {
-  return locale === 'nl' ? SEED_PACK_NL : SEED_PACK;
-}
-
-/** The hash peers compare at join time, matching whichever pack {@link packFor} would pick. */
-function packHashFor(locale: Locale): string {
-  return locale === 'nl' ? SEED_PACK_NL_HASH : SEED_PACK_HASH;
-}
-
 /**
  * A legible stand-in for "do these two phones have the same build" - the
  * actual match is still enforced by the join protocol's full pack hash
- * (packHashFor), which refuses a peer on a different question pack anyway.
+ * (PACK_HASHES), which refuses a peer on a different question pack anyway.
  * A hash prefix answered the same question but wasn't eyeballable; a build
  * timestamp is both comparable at a glance and sorts the way you'd expect.
  * YYMDHHii, e.g. 268242022 for 2026-08-24 20:22 - fixed to UTC (not the
@@ -103,6 +97,8 @@ interface LastGame {
   readonly joinCode: string;
   /** True for a solo game, so a resume knows to skip the network entirely. */
   readonly solo?: boolean;
+  /** Which question pack the game uses. Absent in games saved by older builds. */
+  readonly packHash?: string;
 }
 
 export interface AppState {
@@ -116,25 +112,27 @@ export interface AppState {
   readonly deviceLabel: string | null;
   /** True once persistent storage has failed and silently degraded to memory-only. */
   readonly storageDegraded: boolean;
-  /** UI language and, via {@link packFor}, which content pack a hosted/solo game deals from. */
+  /** UI language, and which question pack a *new* game deals from. A running game keeps its own. */
   readonly locale: Locale;
 
   signUp: (username: string) => void;
   rename: (username: string) => void;
   renameDevice: (label: string) => void;
   setLocale: (locale: Locale) => void;
-  host: (name: string, rules: Partial<RulesConfig>) => void;
+  host: (name: string, rules: Partial<RulesConfig>, mode?: GameMode) => Promise<void>;
   /**
    * A solo game against a local auto-dealer: no network, no lobby, no
    * second human. The "opponent" is an unteamed, ephemeral identity that
    * deals and reveals categories the instant it's asked to - it never joins
    * a team and never answers, so the human always bets and answers alone.
    */
-  hostSolo: (rules: Partial<RulesConfig>) => void;
+  hostSolo: (rules: Partial<RulesConfig>) => Promise<void>;
   /** Skips the dealer's between-turns wait and deals the next question immediately. A no-op outside a solo game's dealing pause. */
   continueSolo: () => void;
   joinByCode: (code: string) => Promise<void>;
   joinByTicket: (ticket: JoinTicket) => Promise<void>;
+  /** Give up on a join in progress, so a late answer cannot replace whatever comes next. */
+  cancelJoin: () => void;
   resume: () => Promise<boolean>;
   leave: () => void;
   dismissError: () => void;
@@ -150,6 +148,15 @@ export interface AppState {
   bet: (difficulty: Difficulty) => void;
   answer: (chosenIndex: number) => void;
   callTime: () => void;
+
+  /** Any pub quiz step, see quiz.ts in the engine. */
+  quiz: (body: QuizEventBody) => void;
+  /** Use one of this phone's own sets in the quiz. */
+  chooseOwnSet: (set: QuestionSet) => void;
+  /** Hand the quiz master role to someone, or take it. */
+  appointQuizMaster: (targetId: PlayerId) => void;
+  /** Remember that this quiz master looked at a question, to warn the next one. */
+  lookAt: (questionId: QuestionId) => void;
 }
 
 /**
@@ -165,40 +172,24 @@ export const useApp = create<AppState>((set, get) => {
       getItem: () => null,
       setItem: () => undefined,
       removeItem: () => undefined,
+      key: () => null,
+      length: 0,
     },
     () => set({ storageDegraded: true }),
   );
 
   /**
-   * Announcing yourself the instant a session is constructed stamps that
-   * event with a Lamport clock starting at 0 - lower than everything the
-   * host has already committed, since backfill hasn't landed yet. Once
-   * merged, that early stamp can sort the announcement (and anything
-   * committed right after it, like sitting on a team) before `game/created`
-   * itself, and the reducer rejects any event that arrives before creation
-   * permanently: it folds the log once, top to bottom, and never revisits a
-   * rejected event once the game/created lands further down. Waiting for the
-   * first real state (i.e. game/created has actually been backfilled and
-   * folded) means our own next Lamport stamp is guaranteed to be higher than
-   * the host's history, so our own events sort after it. A timeout still
-   * commits so a genuinely offline test isn't stuck forever.
+   * An announcement signed before `game/created` has arrived can sort ahead of
+   * it, and the reducer then rejects it for good: it folds the log once, top to
+   * bottom. So wait for the game, however long that takes.
    */
   const announceWhenReady = (session: GameSession, identity: Identity): void => {
-    if (session.state !== null) {
+    if (session.readyToSign) {
       session.commit(announce(session.log, identity));
       return;
     }
-    let settled = false;
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      unsubscribe();
-      session.commit(announce(session.log, identity));
-    }, 8_000);
-    const unsubscribe = session.subscribe((snapshot) => {
-      if (settled || snapshot.state === null) return;
-      settled = true;
-      clearTimeout(timer);
+    const unsubscribe = session.subscribe(() => {
+      if (!session.readyToSign) return;
       unsubscribe();
       session.commit(announce(session.log, identity));
     });
@@ -211,6 +202,10 @@ export const useApp = create<AppState>((set, get) => {
     // each newly-seen rejection is cheap and turns "the team never showed up"
     // into a console line naming the event and the reason.
     const loggedRejections = new Set<string>();
+    let savedSize = -1;
+    let setHash = '';
+    lookedAt.clear();
+    forgetOtherGames(store, last.gameId);
     session.subscribe((snapshot) => {
       set({ snapshot });
       for (const { id, reason } of snapshot.state?.rejected ?? []) {
@@ -220,7 +215,22 @@ export const useApp = create<AppState>((set, get) => {
       }
       // A game is its log, so persisting the log is persisting the game:
       // reloading the tab mid-round rejoins and the peers backfill the rest.
-      if (snapshot.state !== null) saveEvents(store, last.gameId, session.log.events);
+      if (snapshot.state !== null && snapshot.logSize !== savedSize) {
+        savedSize = snapshot.logSize;
+        saveEvents(store, last.gameId, session.log.events);
+      }
+      // Fetch the quiz's questions as soon as they are chosen, before the first
+      // one is asked. This phone may be where they came from, before a reload.
+      const chosen = snapshot.state?.quiz?.setHash ?? '';
+      if (chosen !== setHash) {
+        setHash = chosen;
+        if (chosen !== '' && localeForHash(chosen) === undefined) {
+          void findOwnSet(chosen).then((own) => {
+            if (own !== undefined) session.addSet(own);
+            else session.wantSet(chosen);
+          });
+        }
+      }
     });
     store.set(LAST_GAME_KEY, JSON.stringify(last));
     set({ session, snapshot: session.snapshot(), busy: null, error: null });
@@ -292,9 +302,109 @@ export const useApp = create<AppState>((set, get) => {
     });
   };
 
-  const teardown = (): void => {
-    get().session?.leave();
+  const lookedAt = new Set<QuestionId>();
+
+  /** Counts attempts to open a game; an attempt that is no longer the latest gives up. */
+  let attempt = 0;
+  let search: AbortController | null = null;
+  /** Rooms still closing. Joining the same room before that hands back the dying one. */
+  let closing: Promise<unknown> = Promise.resolve();
+
+  const begin = (): number => {
+    search?.abort();
+    search = null;
+    attempt += 1;
+    return attempt;
+  };
+
+  const teardown = async (): Promise<void> => {
+    closing = Promise.all([closing, get().session?.leave()]);
     set({ session: null, snapshot: null });
+    // Normally about 100ms. A dead connection must not hold up the next game.
+    await Promise.race([closing, new Promise((resolve) => setTimeout(resolve, 1_000))]);
+  };
+
+  const preload = (locale: Locale): void => void loadPack(locale).catch(() => undefined);
+  preload((store.get(LOCALE_KEY) as Locale | null) ?? 'en');
+
+  const loadPackOrExplain = async (locale: Locale): Promise<ContentPack | null> => {
+    try {
+      return await loadPack(locale);
+    } catch {
+      set({ busy: null, error: i18n.t('common:errors.pack_load') });
+      return null;
+    }
+  };
+
+  /** Replace whatever session is running. `null` when a newer attempt took over meanwhile. */
+  const open = async (
+    mine: number,
+    identity: Identity,
+    pack: ContentPack,
+    last: LastGame,
+    seed: readonly SignedEvent[],
+  ): Promise<GameSession | null> => {
+    if (last.solo !== true) await loadTurnServers();
+    if (mine !== attempt) return null;
+    await teardown();
+    if (mine !== attempt) return null;
+    const session = new GameSession({
+      identity,
+      pack,
+      gameId: last.gameId,
+      joinCode: last.joinCode,
+      seed,
+      ...(last.solo === true ? { makeTransport: createLocalTransport } : {}),
+    });
+    attach(session, last);
+    return session;
+  };
+
+  const create = async (
+    name: string,
+    rules: Partial<RulesConfig>,
+    solo: boolean,
+    mode: GameMode = 'dohhh',
+  ): Promise<{ session: GameSession; identity: Identity } | null> => {
+    const { identity, locale } = get();
+    if (identity === null) return null;
+    const mine = begin();
+    const pack = await loadPackOrExplain(locale);
+    if (pack === null) return null;
+    let log: EventLog | undefined;
+    const packHash = PACK_HASHES[locale];
+    const { gameId, joinCode } = createGame({
+      identity,
+      name,
+      rules,
+      packHash,
+      mode,
+      makeLog: (id) => (log = new EventLog(id)),
+    });
+    const last = { gameId, joinCode, packHash, ...(solo ? { solo } : {}) };
+    const session = await open(mine, identity, pack, last, log?.events ?? []);
+    return session === null ? null : { session, identity };
+  };
+
+  const join = async (mine: number, ticket: JoinTicket): Promise<void> => {
+    const identity = get().identity;
+    if (identity === null) return;
+    // Play in the game's language, whatever this phone is set to. Refuse at the
+    // door, with a readable reason, rather than desyncing on turn nine (R-11).
+    const locale = localeForHash(ticket.packHash) ?? get().locale;
+    const packHash = PACK_HASHES[locale];
+    const refusal = checkTicket(ticket, { packHash });
+    if (refusal !== null) {
+      set({ busy: null, error: i18n.t(`join:refusal.${refusal}`) });
+      return;
+    }
+    const pack = await loadPackOrExplain(locale);
+    if (pack === null) return;
+    const { gameId, joinCode } = ticket;
+    const session = await open(mine, identity, pack, { gameId, joinCode, packHash }, loadEvents(store, gameId));
+    if (session === null) return;
+    announceWhenReady(session, identity);
+    navigate('/lobby');
   };
 
   return {
@@ -336,65 +446,23 @@ export const useApp = create<AppState>((set, get) => {
     setLocale: (locale) => {
       store.set(LOCALE_KEY, locale);
       set({ locale });
+      preload(locale);
       void i18n.changeLanguage(locale);
     },
 
-    host: (name, rules) => {
-      const identity = get().identity;
-      if (identity === null) return;
-      const locale = get().locale;
-      teardown();
-      let log: EventLog | undefined;
-      const game = createGame({
-        identity,
-        name,
-        rules,
-        packHash: packHashFor(locale),
-        makeLog: (gameId) => {
-          log = new EventLog(gameId);
-          return log;
-        },
-      });
-      const session = new GameSession({
-        identity,
-        pack: packFor(locale),
-        gameId: game.gameId,
-        joinCode: game.joinCode,
-        seed: log?.events ?? [],
-      });
-      attach(session, { gameId: game.gameId, joinCode: game.joinCode });
-      navigate('/lobby');
+    host: async (name, rules, mode) => {
+      if ((await create(name, rules, false, mode)) !== null) navigate('/lobby');
     },
 
-    hostSolo: (rules) => {
-      const identity = get().identity;
-      if (identity === null) return;
-      const locale = get().locale;
-      teardown();
+    hostSolo: async (rules) => {
+      // minTeams: 1 is the one thing that makes this a solo game to the
+      // engine - everything else about the rules is whatever the player
+      // picked, same as a hosted one.
+      const name = i18n.t('solo:game_name', { username: get().identity?.username });
+      const made = await create(name, { ...rules, minTeams: 1 }, true);
+      if (made === null) return;
+      const { session, identity } = made;
       const bot = createIdentity('The House');
-      let log: EventLog | undefined;
-      const game = createGame({
-        identity,
-        name: `${identity.username}'s solo game`,
-        // minTeams: 1 is the one thing that makes this a solo game to the
-        // engine - everything else about the rules is whatever the player
-        // picked, same as a hosted one.
-        rules: { ...rules, minTeams: 1 },
-        packHash: packHashFor(locale),
-        makeLog: (gameId) => {
-          log = new EventLog(gameId);
-          return log;
-        },
-      });
-      const session = new GameSession({
-        identity,
-        pack: packFor(locale),
-        gameId: game.gameId,
-        joinCode: game.joinCode,
-        seed: log?.events ?? [],
-        makeTransport: createLocalTransport,
-      });
-      attach(session, { gameId: game.gameId, joinCode: game.joinCode, solo: true });
       attachSoloBot(session, bot);
 
       // There is nobody to wait for, so there is no lobby: create a team,
@@ -414,61 +482,33 @@ export const useApp = create<AppState>((set, get) => {
     continueSolo: () => soloDealNow?.(),
 
     joinByCode: async (code) => {
-      const identity = get().identity;
-      if (identity === null) return;
-      set({ busy: 'Looking for that game...', error: null });
-      const found = await discoverGame({ joinCode: code });
+      if (get().identity === null) return;
+      const mine = begin();
+      set({ busy: i18n.t('join:looking'), error: null });
+      await loadTurnServers();
+      await closing;
+      if (mine !== attempt) return;
+      search = new AbortController();
+      const looking = discoverGame({ joinCode: code, signal: search.signal });
+      closing = Promise.all([closing, looking]);
+      const found = await looking;
       // discoverGame just left the room it was probing; rejoining immediately
       // races that teardown on some relays and the real connection never
       // completes its handshake. A short settle window avoids it.
       await new Promise((resolve) => setTimeout(resolve, 500));
+      if (mine !== attempt) return;
       if (found === null) {
-        set({
-          busy: null,
-          error:
-            'No game answered on that code. Check the words, and check you are on the same network as the others.',
-        });
+        set({ busy: null, error: i18n.t('join:nobody_answered') });
         return;
       }
-      const refusal = checkTicket(found, { packHash: packHashFor(get().locale) });
-      if (refusal !== null) {
-        set({ busy: null, error: explainRefusal(refusal) });
-        return;
-      }
-      teardown();
-      const session = new GameSession({
-        identity,
-        pack: packFor(get().locale),
-        gameId: found.gameId,
-        joinCode: code,
-        seed: loadEvents(store, found.gameId),
-      });
-      attach(session, { gameId: found.gameId, joinCode: code });
-      announceWhenReady(session, identity);
-      navigate('/lobby');
+      await join(mine, { v: TICKET_VERSION, joinCode: code, ...found });
     },
 
-    joinByTicket: async (ticket) => {
-      const identity = get().identity;
-      if (identity === null) return;
-      // Refuse at the door, with a readable reason, rather than desyncing on
-      // turn nine (R-11).
-      const refusal = checkTicket(ticket, { packHash: packHashFor(get().locale) });
-      if (refusal !== null) {
-        set({ error: explainRefusal(refusal), busy: null });
-        return;
-      }
-      teardown();
-      const session = new GameSession({
-        identity,
-        pack: packFor(get().locale),
-        gameId: ticket.gameId,
-        joinCode: ticket.joinCode,
-        seed: loadEvents(store, ticket.gameId),
-      });
-      attach(session, { gameId: ticket.gameId, joinCode: ticket.joinCode });
-      announceWhenReady(session, identity);
-      navigate('/lobby');
+    joinByTicket: (ticket) => join(begin(), ticket),
+
+    cancelJoin: () => {
+      begin();
+      set({ busy: null });
     },
 
     resume: async () => {
@@ -477,29 +517,30 @@ export const useApp = create<AppState>((set, get) => {
       if (identity === null || raw === null) return false;
       try {
         const last = JSON.parse(raw) as LastGame;
-        // No local cache yet is fine - a joiner whose connection dropped
-        // before backfill landed has nothing saved locally, but the session
-        // reconnects over the mesh and backfills fresh, same as a first-time
-        // join. Bailing out here only because the cache is empty is exactly
-        // the bug: it left joiners with no way back in after any hiccup,
-        // while hosts (whose own log is populated locally from creation,
-        // network or not) never hit it.
+        // No local cache yet is fine: a joiner whose connection dropped before
+        // backfill landed has nothing saved, and simply backfills now.
         const events = loadEvents(store, last.gameId);
-        teardown();
-        const session = new GameSession({
-          identity,
-          pack: packFor(get().locale),
-          gameId: last.gameId,
-          joinCode: last.joinCode,
-          seed: events,
-          ...(last.solo === true ? { makeTransport: createLocalTransport } : {}),
-        });
-        attach(session, last);
-        // The bot's identity is never persisted - nothing needs it to be
-        // the *same* keypair turn to turn, only to be someone other than
-        // the human's team, so a reload just mints a fresh one and carries
-        // on exactly where the log left off.
-        if (last.solo === true) attachSoloBot(session, createIdentity('The House'));
+        const created = events.find((event) => event.body.type === 'game/created')?.body;
+        const packHash = last.packHash ?? (created?.type === 'game/created' ? created.packHash : '');
+        const mine = begin();
+        const pack = await loadPackOrExplain(localeForHash(packHash) ?? get().locale);
+        if (pack === null) return false;
+        const session = await open(mine, identity, pack, last, events);
+        if (session === null) return false;
+        if (last.solo === true) {
+          // Saved by an older protocol version: unreadable, and nobody to ask.
+          if (session.state === null) {
+            get().leave();
+            return false;
+          }
+          // The bot's identity is never persisted - nothing needs it to be
+          // the *same* keypair turn to turn, only to be someone other than
+          // the human's team, so a reload just mints a fresh one and carries
+          // on exactly where the log left off.
+          attachSoloBot(session, createIdentity('The House'));
+        } else if (session.state?.players[identity.id] === undefined) {
+          announceWhenReady(session, identity);
+        }
         return true;
       } catch {
         return false;
@@ -507,7 +548,8 @@ export const useApp = create<AppState>((set, get) => {
     },
 
     leave: () => {
-      teardown();
+      begin();
+      void teardown();
       store.remove(LAST_GAME_KEY);
       navigate('/');
     },
@@ -546,7 +588,27 @@ export const useApp = create<AppState>((set, get) => {
       ),
     callTime: () =>
       commitActiveTurn((session, identity, turnIndex) => callTimeout(session.log, identity, turnIndex)),
+
+    quiz: (body) => commit((session, identity) => makeEvent(session.log, identity, body)),
+    chooseOwnSet: (set) => {
+      const setHash = get().session?.addSet(set);
+      if (setHash !== undefined) get().quiz({ type: 'quiz/set', setHash, name: set.name });
+    },
+    appointQuizMaster: (targetId) => {
+      const quiz = get().session?.state?.quiz;
+      const asked = new Set(quiz?.history.map((q) => q.questionId));
+      // Someone taking over has not looked at anything as quiz master.
+      const seen = quiz?.masterId === get().identity?.id ? [...lookedAt].filter((id) => !asked.has(id)) : [];
+      get().quiz({ type: 'quiz/master', targetId, seen: seen.slice(-MAX_SEEN) });
+      lookedAt.clear();
+    },
+    lookAt: (questionId) => void lookedAt.add(questionId),
   };
+
+  /** A locally built event the log refused: a full log, or a bug on this device. */
+  function reportRejection(reason: string | undefined): void {
+    set({ error: i18n.t(reason === 'log-full' ? 'common:errors.log_full' : 'common:errors.not_accepted') });
+  }
 
   /**
    * Every write goes through here: builds the event, commits it, and turns a
@@ -559,9 +621,7 @@ export const useApp = create<AppState>((set, get) => {
     const { session, identity } = get();
     if (session === null || identity === null) return;
     const result = session.commit(build(session, identity));
-    if (!result.accepted) {
-      set({ error: explainRejection(result.reason ?? 'unknown') });
-    }
+    if (!result.accepted) reportRejection(result.reason);
   }
 
   /**
@@ -580,13 +640,11 @@ export const useApp = create<AppState>((set, get) => {
     if (session === null || identity === null) return;
     const turnIndex = pick(session);
     if (turnIndex === undefined) {
-      set({ error: "That didn't go through - the game hasn't caught up yet." });
+      set({ error: i18n.t('common:errors.not_caught_up') });
       return;
     }
     const result = session.commit(build(session, identity, turnIndex));
-    if (!result.accepted) {
-      set({ error: explainRejection(result.reason ?? 'unknown') });
-    }
+    if (!result.accepted) reportRejection(result.reason);
   }
 
   /** The turn-scoped actions that require an already-active turn (everything past dealing). */
@@ -596,20 +654,3 @@ export const useApp = create<AppState>((set, get) => {
     commitTurnIndex((session) => session.state?.active?.turnIndex, build);
   }
 });
-
-/** The ticket a host shows on screen. Derived, never stored. */
-export function ticketFor(
-  state: {
-    readonly gameId: GameId;
-    readonly joinCode: string;
-  },
-  locale: Locale,
-): JoinTicket {
-  return buildTicket({
-    gameId: state.gameId,
-    joinCode: state.joinCode,
-    packHash: packHashFor(locale),
-  });
-}
-
-export { newTeamId };

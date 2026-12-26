@@ -10,9 +10,8 @@
     "node": ">=20"
   },
   "scripts": {
-    "install:web": "pnpm install --filter @dohhh/pwa... --filter @dohhh/engine... --filter @dohhh/net...",
-    "typecheck": "pnpm -r --filter @dohhh/engine --filter @dohhh/net --filter @dohhh/pwa --filter @dohhh/native typecheck",
-    "test": "pnpm --filter @dohhh/engine --filter @dohhh/net test",
+    "typecheck": "pnpm -r --filter @dohhh/engine --filter @dohhh/net --filter @dohhh/pwa typecheck",
+    "test": "pnpm -r --filter @dohhh/engine --filter @dohhh/net --filter @dohhh/pwa test",
     "build": "pnpm --filter @dohhh/pwa build",
     "dev": "pnpm --filter @dohhh/pwa dev",
     "lint": "oxlint .",

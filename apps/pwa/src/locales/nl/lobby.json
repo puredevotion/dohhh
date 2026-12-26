@@ -54,10 +54,22 @@
     "pick_team": "Kies een team en wacht dan op de host.",
     "ready_waiting": "Klaar. Wachten tot de host start.",
     "start_game": "Start het spel",
-    "leave_game": "Spel verlaten"
+    "leave_game": "Spel verlaten",
+    "blocked": {
+      "started": "Het spel is al begonnen.",
+      "not-host": "Alleen de host kan het spel starten.",
+      "needs-teams": "Er zijn {{needed}} teams met elk minstens één speler nodig - nu {{staffed}}."
+    }
   },
   "kick": {
     "kick": "Verwijderen",
     "confirm": "Verwijderen bevestigen?"
+  },
+  "title": "Lobby",
+  "quiz_master": {
+    "title": "Quizmaster",
+    "description": "Stelt de vragen en zit niet in een team.",
+    "take": "Rol overnemen",
+    "appoint": "Maak quizmaster"
   }
 }

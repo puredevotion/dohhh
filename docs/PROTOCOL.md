@@ -1,6 +1,6 @@
 # Protocol
 
-Wire version: **1** (`PROTOCOL_VERSION`). A mismatch is refused at join time.
+Wire version: **5** (`PROTOCOL_VERSION`). A mismatch is refused at join time.
 
 ## Event envelope
 
@@ -34,11 +34,12 @@ protocol break.
 
 | Check | Failure |
 | --- | --- |
-| Shape and ranges | `malformed` |
+| Shape, field types and lengths, and a clock at most 20 000 ahead of the log | `malformed` |
 | `v === PROTOCOL_VERSION` | `wrong-protocol` |
 | `gameId` matches the log | `wrong-game` |
 | `sha256(payload) === id` | `bad-id` |
 | `playerIdFromPublicKey(pub) === author` | `impersonation` |
+| `game/created` only: `gameId` is the hash of author, `joinCode` and `salt` | `impersonation` |
 | Ed25519 verify | `bad-signature` |
 
 ## Total order
@@ -50,16 +51,29 @@ sorts identically, which is what lets the reducer be pure.
 
 | Type | Author must be | Payload |
 | --- | --- | --- |
-| `game/created` | first event only; author becomes host | `name`, `joinCode`, `rules`, `packHash` |
+| `game/created` | first event only; author becomes host | `name`, `joinCode`, `salt`, `mode`, `rules`, `packHash` |
 | `player/joined` | self-attested | `username` |
 | `team/created` | a known player, lobby phase | `teamId`, `name` |
 | `team/joined` | a known player, lobby phase | `teamId` |
 | `team/left` | a known player, lobby phase | `teamId` |
 | `game/started` | the host | - |
 | `turn/drawn` | a known player **not** on the acting team | `turnIndex`, `nonce` |
+| `turn/category` | a known player **not** on the acting team | `turnIndex`, `categoryId` |
 | `turn/difficulty` | a member of the acting team | `turnIndex`, `difficulty` |
 | `turn/answered` | a member of the acting team | `turnIndex`, `chosenIndex` |
 | `turn/timeout` | any known player | `turnIndex` |
+| `room/locked` | the host | `locked` |
+| `player/kicked` | the host | `targetId` |
+| `quiz/set` | the quiz master, no question open | `setHash`, `name` |
+| `quiz/asked` | the quiz master, no question open | `index`, `questionId`, `category`, `difficulty`, `nonce`, `deciding` |
+| `quiz/opened` | the quiz master | `index` |
+| `quiz/answered` | a member of a team that may answer, while open | `index`, `chosenIndex` |
+| `quiz/closed` | the quiz master | `index`, `answers` per team, which is what counts |
+| `quiz/revealed` | the quiz master | `index`, `correctIndex` |
+| `quiz/master` | the quiz master between questions, the host, or a player appointing themselves | `targetId`, `seen` |
+| `quiz/finished` | the quiz master, no question open | none |
+
+`quiz/*` is refused in a normal game and `turn/*` in a pub quiz.
 
 An event that fails its authority check lands in `state.rejected` with a reason
 and is not applied. Duplicates for a turn already resolved are refused by the
@@ -78,9 +92,12 @@ part that is achievable and cheap.
 
 ```ts
 type SyncMessage =
-  | { t: 'have';   gameId: string; vector: VersionVector; digest: string }
+  | { t: 'have';   gameId: string; vector: VersionVector; digest: string; protocol: number; packHash: string;
+                 player: string; sets: string[]; sees: string[] }
   | { t: 'want';   gameId: string; vector: VersionVector }
   | { t: 'events'; gameId: string; events: SignedEvent[] }
+  | { t: 'set-want'; gameId: string; hash: string }
+  | { t: 'set-part'; gameId: string; hash: string; index: number; total: number; data: string }
 ```
 
 Payloads are JSON strings on one trystero action (`dh`). Messages for another
@@ -133,5 +150,5 @@ datachannel password.
 
 A player typing four words does not know the game id and cannot: it is derived
 from the host's key. So `discoverGame(code)` joins the room, waits for any peer's
-greeting, reads `gameId` out of it, and leaves. Eight-second timeout, so the UI
+greeting, reads `gameId` out of it, and leaves. Thirty-second timeout, so the UI
 can say "no game answered on that code" instead of spinning.

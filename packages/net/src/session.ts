@@ -4,20 +4,24 @@ import {
   PROTOCOL_VERSION,
   reduce,
   roomIdFromJoinCode,
+  setHash,
   type ContentPack,
   type GameId,
   type GameState,
   type Identity,
   type InsertResult,
+  type PlayerId,
+  type QuestionSet,
   type SignedEvent,
   type VersionVector,
 } from '@dohhh/engine';
 
+import { isSetMessage, SetCollector, splitSet, type SetMessage } from './sets.js';
 import type { ConnectionStatus, Transport } from './transport.js';
 import { CONFIG_ERROR_PREFIX, createTransport } from './transport.js';
 
 /**
- * The sync protocol, in four messages.
+ * The sync protocol.
  *
  * There is no authority, so the protocol is anti-entropy rather than
  * replication: peers tell each other what they have, ask for what they lack,
@@ -38,16 +42,32 @@ export type SyncMessage =
       readonly digest: string;
       readonly protocol: number;
       readonly packHash: string;
+      /** Who is on this phone. A claim, not proof: only good for "is anyone still there". */
+      readonly player: PlayerId;
+      /** Hashes of the question sets this phone holds. */
+      readonly sets: readonly string[];
+      /** Players this phone is directly connected to. Not every pair of phones manages that. */
+      readonly sees: readonly PlayerId[];
     }
   /** "Send me what I am missing." */
   | { readonly t: 'want'; readonly gameId: GameId; readonly vector: VersionVector }
   /** New or backfilled events. */
-  | { readonly t: 'events'; readonly gameId: GameId; readonly events: readonly SignedEvent[] };
+  | { readonly t: 'events'; readonly gameId: GameId; readonly events: readonly SignedEvent[] }
+  /** A pub quiz's question set, see sets.ts. */
+  | (SetMessage & { readonly gameId: GameId });
+
+export interface PeerInfo {
+  readonly player: PlayerId;
+  readonly sets: readonly string[];
+  readonly sees: readonly PlayerId[];
+}
 
 export interface SessionSnapshot {
   readonly state: GameState | null;
   readonly status: ConnectionStatus;
   readonly peerCount: number;
+  /** The connected phones that have introduced themselves. */
+  readonly peers: readonly PeerInfo[];
   /** True when a peer reported a log digest we cannot reconcile. */
   readonly diverged: boolean;
   /** True when a peer in the room is speaking a different protocol version or pack. */
@@ -95,8 +115,7 @@ const BACKFILL_MAX_BYTES = 48_000;
  *
  * The session owns nothing about presentation and makes no rule decisions: it
  * moves events between peers and hands the reduced state to a listener. Every
- * rule lives in the engine, which is why the same class serves the PWA and the
- * React Native shell.
+ * rule lives in the engine.
  */
 export class GameSession {
   readonly log: EventLog;
@@ -107,30 +126,30 @@ export class GameSession {
    */
   private transport: Transport | null = null;
   private readonly listeners = new Set<SessionListener>();
-  private readonly pack: ContentPack;
-  private readonly packHash: string;
+  /** The pack this game is played with, which need not be the one for the app's current language. */
+  readonly pack: ContentPack;
+  readonly packHash: string;
   private readonly identity: Identity;
   private status: ConnectionStatus = 'connecting';
   private diverged = false;
-  private peerVersionMismatch = false;
+  /** Connected peers on another protocol version or pack. */
+  private readonly mismatchedPeers = new Set<string>();
+  /** Highest number of our own events any peer says it has. */
+  private ownEventsSeenByPeers = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
+  private readonly peers = new Map<string, PeerInfo>();
+  private readonly sets = new Map<string, QuestionSet>();
+  /** The set being fetched, and from whom. */
+  private wanted: { hash: string; from: string | null; stale: boolean; collector: SetCollector } | null = null;
   private cachedState: GameState | null = null;
   private cachedAt = -1;
   private readonly makeTransport: typeof createTransport;
   private readonly roomId: string;
   private readonly joinCode: string;
   private hadPeer = false;
-  /**
-   * The most peers this session has ever had connected at once. Status alone
-   * ('connected'/'alone') is peer-count-blind above zero: in a 3-peer mesh,
-   * losing one of three peers still reports 'connected' (peerIds().length
-   * is 1, still > 0), so a status-only reconnect trigger never fires for a
-   * partial drop - it takes losing *every* peer to be noticed at all. This
-   * tracks "how many peers we should have" so a partial drop is detected
-   * directly instead of waiting for a full one.
-   */
-  private peakPeerCount = 0;
   private leaving = false;
+  /** Teardown of a transport being replaced; see `scheduleReconnect`. */
+  private closing: Promise<void> = Promise.resolve();
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempt = 0;
 
@@ -147,7 +166,10 @@ export class GameSession {
 
     const interval = options.gossipIntervalMs ?? 5_000;
     if (interval > 0) {
-      this.timer = setInterval(() => this.post(this.have()), interval);
+      this.timer = setInterval(() => {
+        this.post(this.have());
+        this.retrySet();
+      }, interval);
     }
   }
 
@@ -158,29 +180,24 @@ export class GameSession {
       // it as the channel password is free confidentiality.
       password: this.joinCode,
       handlers: {
-        onMessage: (payload) => this.receive(decodeMessage(payload)),
+        onMessage: (payload, peerId) => this.receive(decodeMessage(payload), peerId),
         onPeerJoin: (peerId) => {
           this.hadPeer = true;
-          const current = this.transport?.peerIds().length ?? 0;
-          this.peakPeerCount = Math.max(this.peakPeerCount, current);
-          // Only stand the backoff down once the mesh is actually back to
-          // its best-known size - a join that leaves it still short (one of
-          // two peers reconnecting in a 3-peer mesh) should not reset the
-          // clock on the peer that's still missing.
-          if (current >= this.peakPeerCount) this.cancelReconnect();
+          this.cancelReconnect();
           // Introduce ourselves immediately: the newcomer needs the backlog and
           // we may need theirs.
           this.post(this.have(), peerId);
           this.emit();
         },
-        onPeerLeave: () => {
+        // Losing some peers but not all needs nothing from us. The device that
+        // dropped finds itself alone and rejoins, and until then events still
+        // reach it through whoever it can see. Rebuilding here would disconnect
+        // the healthy peers too, and they would answer by doing the same.
+        onPeerLeave: (peerId) => {
+          this.mismatchedPeers.delete(peerId);
+          this.peers.delete(peerId);
+          if (this.wanted?.from === peerId) this.askForSet();
           this.emit();
-          const current = this.transport?.peerIds().length ?? 0;
-          // The status callback below only fires 'alone' once every peer is
-          // gone - a mesh that shrinks from three peers to two is still
-          // 'connected' by that measure, so a partial drop needs its own
-          // trigger rather than waiting on status to notice.
-          if (current < this.peakPeerCount) this.scheduleReconnect();
         },
         onStatus: (status, detail) => {
           this.status = status;
@@ -227,7 +244,11 @@ export class GameSession {
       // reconnect rather than a relabeled do-nothing.
       const dying = this.transport;
       this.transport = null;
-      void (dying?.leave() ?? Promise.resolve()).finally(() => {
+      this.mismatchedPeers.clear();
+      this.peers.clear();
+      if (this.wanted !== null) this.wanted.from = null;
+      this.closing = Promise.resolve(dying?.leave()).catch(() => undefined);
+      void this.closing.then(() => {
         if (this.leaving) return;
         this.transport = this.openTransport();
       });
@@ -248,13 +269,25 @@ export class GameSession {
     return this.cachedState;
   }
 
+  /**
+   * True once this device may sign new events: the game itself has arrived, and
+   * so has everything we signed before. Signing earlier would reuse a sequence
+   * number, or sort before `game/created` and be rejected for good.
+   */
+  get readyToSign(): boolean {
+    return (
+      this.state !== null && (this.log.vector[this.identity.id] ?? 0) >= this.ownEventsSeenByPeers
+    );
+  }
+
   snapshot(): SessionSnapshot {
     return {
       state: this.state,
       status: this.status,
       peerCount: this.transport?.peerIds().length ?? 0,
+      peers: [...this.peers.values()],
       diverged: this.diverged,
-      peerVersionMismatch: this.peerVersionMismatch,
+      peerVersionMismatch: this.mismatchedPeers.size > 0,
       everConnected: this.hadPeer,
       logSize: this.log.size,
     };
@@ -284,14 +317,66 @@ export class GameSession {
       digest: this.log.digest(),
       protocol: PROTOCOL_VERSION,
       packHash: this.packHash,
+      player: this.identity.id,
+      sets: [...this.sets.keys()],
+      sees: [...this.peers.values()].map((peer) => peer.player),
     };
+  }
+
+  /** Hold a set, so other phones can fetch it from this one. */
+  addSet(set: QuestionSet): string {
+    const hash = setHash(set);
+    if (this.sets.has(hash)) return hash;
+    this.sets.set(hash, set);
+    if (this.wanted?.hash === hash) this.wanted = null;
+    this.post(this.have());
+    this.emit();
+    return hash;
+  }
+
+  getSet(hash: string): QuestionSet | undefined {
+    return this.sets.get(hash);
+  }
+
+  /** Fetch a set from whichever phone has it. Keeps trying until it arrives. */
+  wantSet(hash: string): void {
+    if (this.sets.has(hash) || this.wanted?.hash === hash) return;
+    this.wanted = { hash, from: null, stale: false, collector: new SetCollector() };
+    this.askForSet();
+  }
+
+  /** One phone at a time, moving on to the next when one leaves, stalls or sends rubbish. */
+  private askForSet(): void {
+    const { wanted } = this;
+    if (wanted === null) return;
+    const holders = [...this.peers].filter(([, peer]) => peer.sets.includes(wanted.hash)).map(([id]) => id);
+    const next = holders[(holders.indexOf(wanted.from ?? '') + 1) % holders.length];
+    this.wanted = { hash: wanted.hash, from: next ?? null, stale: false, collector: new SetCollector() };
+    if (next !== undefined) this.post({ t: 'set-want', gameId: this.log.gameId, hash: wanted.hash }, next);
+  }
+
+  /** Runs on the gossip timer: nothing received since the last run means the sender stalled. */
+  private retrySet(): void {
+    if (this.wanted === null) return;
+    if (this.wanted.stale || this.wanted.from === null) this.askForSet();
+    else this.wanted.stale = true;
+  }
+
+  private receiveSetPart(part: Extract<SetMessage, { t: 'set-part' }>, from: string): void {
+    const { wanted } = this;
+    if (wanted === null || wanted.hash !== part.hash || wanted.from !== from) return;
+    wanted.stale = false;
+    const set = wanted.collector.add(part);
+    // Left for the timer: asking again at once would loop with a phone that keeps lying.
+    if (set === 'broken') wanted.stale = true;
+    else if (set !== null) this.addSet(set);
   }
 
   private post(message: SyncMessage, target?: string): void {
     this.transport?.send(JSON.stringify(message), target);
   }
 
-  private receive(message: SyncMessage | null): void {
+  private receive(message: SyncMessage | null, from: string): void {
     // A peer in the same relay room but a different game is not an error worth
     // surfacing; it just is not ours. Neither is unparseable traffic: the room
     // id is public, so anything at all can turn up on the channel.
@@ -306,10 +391,17 @@ export class GameSession {
         // digest mismatch; refusing to sync with it here instead makes the
         // cause visible immediately.
         if (message.protocol !== PROTOCOL_VERSION || message.packHash !== this.packHash) {
-          this.peerVersionMismatch = true;
+          this.mismatchedPeers.add(from);
           this.emit();
           return;
         }
+        this.mismatchedPeers.delete(from);
+        this.peers.set(from, { player: message.player, sets: message.sets, sees: message.sees });
+        if (this.wanted !== null && this.wanted.from === null) this.askForSet();
+        this.ownEventsSeenByPeers = Math.max(
+          this.ownEventsSeenByPeers,
+          message.vector[this.identity.id] ?? 0,
+        );
         const missingForThem = this.log.eventsMissingFrom(message.vector);
         if (missingForThem.length > 0) this.sendEvents(missingForThem);
         const weMayBeBehind = this.isBehind(message.vector);
@@ -342,6 +434,15 @@ export class GameSession {
         }
         return;
       }
+      case 'set-want': {
+        const set = this.sets.get(message.hash);
+        if (set === undefined) return;
+        for (const part of splitSet(set)) this.post({ ...part, gameId: this.log.gameId }, from);
+        return;
+      }
+      case 'set-part':
+        this.receiveSetPart(message, from);
+        return;
       default:
         return;
     }
@@ -368,17 +469,14 @@ export class GameSession {
     for (const listener of this.listeners) listener(snapshot);
   }
 
-  get selfId(): string {
-    return this.identity.id;
-  }
-
-  leave(): void {
+  /** Resolves once the room is really gone; joining the same room sooner hands back the dying one. */
+  async leave(): Promise<void> {
     this.leaving = true;
     this.cancelReconnect();
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
-    void this.transport?.leave();
     this.listeners.clear();
+    await Promise.all([this.closing, this.transport?.leave()]).catch(() => undefined);
   }
 }
 
@@ -405,8 +503,23 @@ function decodeMessage(payload: string): SyncMessage | null {
   try {
     const parsed = JSON.parse(payload) as Partial<SyncMessage>;
     if (typeof parsed !== 'object' || parsed === null) return null;
-    if (parsed.t !== 'have' && parsed.t !== 'want' && parsed.t !== 'events') return null;
     if (typeof parsed.gameId !== 'string') return null;
+    if (isSetMessage(parsed)) return parsed as SyncMessage;
+    if (parsed.t !== 'have' && parsed.t !== 'want' && parsed.t !== 'events') return null;
+    const { vector, player, sets, sees } = parsed as Record<string, unknown>;
+    const strings = (value: unknown): string[] =>
+      Array.isArray(value) ? value.filter((item) => typeof item === 'string') : [];
+    if (parsed.t !== 'events' && (typeof vector !== 'object' || vector === null)) return null;
+    // Builds before protocol 5 do not send the last three. Fill them in, so such a peer
+    // still reaches the version check and is reported.
+    if (parsed.t === 'have') {
+      return {
+        ...parsed,
+        player: typeof player === 'string' ? player : '',
+        sets: strings(sets),
+        sees: strings(sees),
+      } as SyncMessage;
+    }
     return parsed as SyncMessage;
   } catch {
     return null;

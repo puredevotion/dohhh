@@ -1,10 +1,10 @@
 import { confusablePlayerPairs, isBanned, startCheck, teamOf } from '@dohhh/engine';
-import { ticketUrl } from '@dohhh/net';
+import { buildTicket, ticketUrl } from '@dohhh/net';
 import { Button, Card, Chip, Input } from '@heroui/react';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ticketFor, useApp } from '../lib/store.js';
+import { useApp } from '../lib/store.js';
 import {
   ActionBar,
   ConnectionPill,
@@ -13,6 +13,7 @@ import {
   Screen,
   StalledWarning,
 } from '../ui/atoms.jsx';
+import { ErrorNotice, SyncWarnings } from '../ui/notices.jsx';
 import { QrImage } from '../ui/qr.jsx';
 
 /** Above this many devices in one mesh, warn: it is O(n^2) and untested (R-19). */
@@ -23,22 +24,20 @@ export function Lobby(): ReactNode {
   const { t: tc } = useTranslation('common');
   const snapshot = useApp((s) => s.snapshot);
   const identity = useApp((s) => s.identity);
-  const locale = useApp((s) => s.locale);
   const addTeam = useApp((s) => s.addTeam);
   const sitWith = useApp((s) => s.sitWith);
   const leaveCurrentTeam = useApp((s) => s.leaveCurrentTeam);
   const setRoomLocked = useApp((s) => s.setRoomLocked);
   const kickPlayer = useApp((s) => s.kickPlayer);
+  const appoint = useApp((s) => s.appointQuizMaster);
   const begin = useApp((s) => s.begin);
   const leave = useApp((s) => s.leave);
-  const error = useApp((s) => s.error);
-  const dismissError = useApp((s) => s.dismissError);
   const [teamName, setTeamName] = useState('');
 
   const state = snapshot?.state ?? null;
   if (state === null || identity === null || snapshot === null) {
     return (
-      <Screen title="Lobby">
+      <Screen title={t('title')}>
         <Notice>{t('waiting_for_game')}</Notice>
         <ActionBar>
           <Button variant="ghost" fullWidth onPress={leave}>
@@ -65,8 +64,10 @@ export function Lobby(): ReactNode {
   const myTeam = teamOf(state, identity.id);
   const gate = startCheck(state, identity.id);
   const isHost = state.hostId === identity.id;
-  const ticket = ticketFor({ gameId: state.gameId, joinCode: state.joinCode }, locale);
-  const packMatches = snapshot.state?.packHash === undefined || snapshot.state.packHash.startsWith(ticket.packHash);
+  const ticket = buildTicket(state);
+  const { quiz } = state;
+  const isMaster = quiz?.masterId === identity.id;
+  const mayAppoint = quiz !== null && (isMaster || isHost);
   const deviceCount = snapshot.peerCount + 1;
 
   return (
@@ -85,7 +86,7 @@ export function Lobby(): ReactNode {
         />
       }
     >
-      {!packMatches && <Notice tone="danger">{t('pack_mismatch')}</Notice>}
+      <SyncWarnings />
 
       <StalledWarning
         status={snapshot.status}
@@ -93,20 +94,7 @@ export function Lobby(): ReactNode {
         everConnected={snapshot.everConnected}
       />
 
-      {error !== null && (
-        <Notice tone="danger">
-          <div className="flex items-center justify-between gap-3">
-            <span>{error}</span>
-            <Button variant="ghost" size="sm" onPress={dismissError}>
-              {t('dismiss')}
-            </Button>
-          </div>
-        </Notice>
-      )}
-
-      {snapshot.diverged && <Notice tone="warn">{t('diverged')}</Notice>}
-
-      {snapshot.peerVersionMismatch && <Notice tone="warn">{t('peer_version_mismatch')}</Notice>}
+      <ErrorNotice />
 
       {confusablePlayerPairs(state).map(({ a, b }) => (
         <Notice key={`${a}-${b}`} tone="warn">
@@ -138,6 +126,23 @@ export function Lobby(): ReactNode {
         </Card.Content>
       </Card>
 
+      {quiz !== null && (
+        <Card>
+          <Card.Header>
+            <Card.Title>{t('quiz_master.title')}</Card.Title>
+            <Card.Description>{t('quiz_master.description')}</Card.Description>
+          </Card.Header>
+          <Card.Content className="flex items-center justify-between gap-2 text-sm">
+            <PlayerTag id={quiz.masterId} username={state.players[quiz.masterId]?.username ?? t('someone')} />
+            {isHost && !isMaster && (
+              <Button variant="ghost" size="sm" onPress={() => appoint(identity.id)}>
+                {t('quiz_master.take')}
+              </Button>
+            )}
+          </Card.Content>
+        </Card>
+      )}
+
       <Card>
         <Card.Header>
           <Card.Title>{t('teams.title')}</Card.Title>
@@ -164,13 +169,15 @@ export function Lobby(): ReactNode {
                         {t('teams.you')}
                       </Chip>
                     )}
-                    <Button
-                      variant={mine ? 'ghost' : 'secondary'}
-                      size="sm"
-                      onPress={() => (mine ? leaveCurrentTeam(team.id) : sitWith(team.id))}
-                    >
-                      {mine ? t('teams.leave') : t('teams.join')}
-                    </Button>
+                    {!isMaster && (
+                      <Button
+                        variant={mine ? 'ghost' : 'secondary'}
+                        size="sm"
+                        onPress={() => (mine ? leaveCurrentTeam(team.id) : sitWith(team.id))}
+                      >
+                        {mine ? t('teams.leave') : t('teams.join')}
+                      </Button>
+                    )}
                   </div>
                 </div>
                 <div className="mt-1.5 flex flex-col gap-1 text-sm text-muted">
@@ -180,9 +187,16 @@ export function Lobby(): ReactNode {
                     team.memberIds.map((id) => (
                       <div key={id} className="flex items-center justify-between gap-2">
                         <PlayerTag id={id} username={state.players[id]?.username ?? t('someone')} />
-                        {isHost && id !== identity.id && (
-                          <KickButton onPress={() => kickPlayer(id)} t={t} />
-                        )}
+                        <span className="flex items-center">
+                          {mayAppoint && (
+                            <Button variant="ghost" size="sm" onPress={() => appoint(id)}>
+                              {t('quiz_master.appoint')}
+                            </Button>
+                          )}
+                          {isHost && id !== identity.id && (
+                            <KickButton onPress={() => kickPlayer(id)} t={t} />
+                          )}
+                        </span>
                       </div>
                     ))
                   )}
@@ -232,33 +246,35 @@ export function Lobby(): ReactNode {
         </Card>
       )}
 
-      <Card variant="secondary">
-        <Card.Header>
-          <Card.Title className="text-base">{t('game_info.title')}</Card.Title>
-        </Card.Header>
-        <Card.Content className="flex flex-col gap-1 text-sm text-muted">
-          <Line
-            label={t('game_info.first_to_label')}
-            value={t('game_info.first_to_value', { count: state.rules.targetScore })}
-          />
-          <Line
-            label={t('game_info.correct_answer_label')}
-            value={
-              state.rules.maxCorrectStreakPerTurn === null
-                ? t('game_info.correct_answer_no_limit')
-                : t('game_info.correct_answer_max', { count: state.rules.maxCorrectStreakPerTurn })
-            }
-          />
-          <Line
-            label={t('game_info.scores_label')}
-            value={
-              state.rules.scoreFloor === null
-                ? t('game_info.scores_negative')
-                : t('game_info.scores_floored')
-            }
-          />
-        </Card.Content>
-      </Card>
+      {quiz === null && (
+        <Card variant="secondary">
+          <Card.Header>
+            <Card.Title className="text-base">{t('game_info.title')}</Card.Title>
+          </Card.Header>
+          <Card.Content className="flex flex-col gap-1 text-sm text-muted">
+            <Line
+              label={t('game_info.first_to_label')}
+              value={t('game_info.first_to_value', { count: state.rules.targetScore })}
+            />
+            <Line
+              label={t('game_info.correct_answer_label')}
+              value={
+                state.rules.maxCorrectStreakPerTurn === null
+                  ? t('game_info.correct_answer_no_limit')
+                  : t('game_info.correct_answer_max', { count: state.rules.maxCorrectStreakPerTurn })
+              }
+            />
+            <Line
+              label={t('game_info.scores_label')}
+              value={
+                state.rules.scoreFloor === null
+                  ? t('game_info.scores_negative')
+                  : t('game_info.scores_floored')
+              }
+            />
+          </Card.Content>
+        </Card>
+      )}
 
       <Card variant="secondary">
         <Card.Header>
@@ -288,8 +304,10 @@ export function Lobby(): ReactNode {
       <ActionBar>
         {isHost ? (
           <>
-            {!gate.ready && gate.reason !== null && (
-              <p className="text-center text-xs text-muted">{gate.reason}</p>
+            {gate.reason !== null && (
+              <p className="text-center text-xs text-muted">
+                {t(`start.blocked.${gate.reason}`, { needed: state.rules.minTeams, staffed: gate.staffed })}
+              </p>
             )}
             <Button variant="primary" size="lg" fullWidth isDisabled={!gate.ready} onPress={begin}>
               {t('start.start_game')}
@@ -297,7 +315,7 @@ export function Lobby(): ReactNode {
           </>
         ) : (
           <div className="rounded-xl border border-border/40 px-4 py-3 text-center text-sm text-muted">
-            {myTeam === undefined ? t('start.pick_team') : t('start.ready_waiting')}
+            {myTeam === undefined && !isMaster ? t('start.pick_team') : t('start.ready_waiting')}
           </div>
         )}
         <Button variant="ghost" fullWidth onPress={leave}>

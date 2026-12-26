@@ -32,7 +32,7 @@ for var in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
 done
 
 echo "==> verifying before publishing"
-# A broken build is worse than no build here: friends' phones auto-update to
+# A broken build is worse than no build here: friends' phones are offered
 # whatever is live, so publishing is not a step to take on an unverified tree.
 (cd "$ROOT" && pnpm verify)
 
@@ -48,11 +48,14 @@ pnpm dlx wrangler@4 pages deploy dist --project-name "$PROJECT" --branch main
 
 cat <<'DONE'
 
-Published. Two things before you send the link round:
+Published. Three things before you send the link round:
 
   * Open it once yourself and check the padlock. The four-word join code and
     the QR scanner both need the secure context; if the URL is http:// or the
     cert is untrusted, peers will not find each other at all.
-  * Do not re-run this mid-session. Devices auto-update, and a device on the
-    new question pack will refuse to play one still on the old.
+  * Check that /turn on the deployed site answers 200. A 503 means the
+    TURN secrets are missing (DEPLOY.md), and players on different networks
+    may not find each other.
+  * Do not re-run this mid-session. Devices are offered the update, and one on
+    the new question pack will refuse to play one still on the old.
 DONE

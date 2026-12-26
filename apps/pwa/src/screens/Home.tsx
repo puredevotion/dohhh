@@ -168,6 +168,9 @@ export function Home(): ReactNode {
           <Button variant="ghost" size="lg" fullWidth onPress={() => navigate('/solo')}>
             {t('play_solo')}
           </Button>
+          <Button variant="ghost" size="lg" fullWidth onPress={() => navigate('/sets')}>
+            {t('question_sets')}
+          </Button>
           {resumable && (
             <Button
               variant="ghost"

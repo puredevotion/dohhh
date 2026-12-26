@@ -30,19 +30,14 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      # The web subset only. `pnpm verify` also typechecks apps/native, which
-      # would drag the whole Expo tree into every run to gate a scaffold that
-      # takes no actions yet. Add it here when that shell does something.
-      - run: pnpm install:web --frozen-lockfile
-
-      - run: pnpm lint
+      - run: pnpm install --frozen-lockfile
 
       # Reads the lockfile, so it covers every package in the repo.
       - name: vulnerable packages
         run: pnpm audit --audit-level high
 
-      - run: pnpm -r --filter @dohhh/engine --filter @dohhh/net --filter @dohhh/pwa typecheck
+      - run: pnpm verify
 
-      - run: pnpm test
+      - run: pnpm --filter @dohhh/pwa exec playwright install --with-deps chromium
 
-      - run: pnpm build
+      - run: pnpm --filter @dohhh/pwa test:e2e
