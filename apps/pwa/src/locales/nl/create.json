@@ -32,5 +32,14 @@
   "finish_round": {
     "label": "Maak de ronde af",
     "description": "Haalt een team de streefscore, dan krijgen de anderen nog hun beurt. Bij gelijkspel volgt sudden death."
-  }
+  },
+  "mode": {
+    "label": "Soort spel",
+    "dohhh": "Dohhh",
+    "quiz": "Pubquiz",
+    "dohhh_description": "Teams zijn om de beurt en gokken hoe moeilijk een vraag mag zijn.",
+    "quiz_description": "Eén quizmaster stelt de vragen, alle teams antwoorden tegelijk. Zonder timers."
+  },
+  "default_quiz_name": "Pubquiz",
+  "notice_quiz": "Jij begint als quizmaster en zit niet in een team. Er zijn minstens twee teams met elk een speler nodig."
 }

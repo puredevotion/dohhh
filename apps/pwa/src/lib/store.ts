@@ -11,6 +11,8 @@ import {
   joinTeam as joinTeamEvent,
   kickPlayer as kickPlayerEvent,
   leaveTeam as leaveTeamEvent,
+  makeEvent,
+  MAX_SEEN,
   openTeam,
   PACK_HASHES,
   setRoomLocked as setRoomLockedEvent,
@@ -20,9 +22,13 @@ import {
   type ContentPack,
   type Difficulty,
   type GameId,
+  type GameMode,
   type Identity,
   type Locale,
   type PlayerId,
+  type QuestionId,
+  type QuestionSet,
+  type QuizEventBody,
   type RulesConfig,
   type SignedEvent,
   type TeamId,
@@ -46,6 +52,7 @@ import { create } from 'zustand';
 
 import { i18n } from './i18n.js';
 import { loadPack, localeForHash } from './packs.js';
+import { findOwnSet } from './questionSets.js';
 import { navigate } from './router.js';
 import { loadTurnServers } from './turn.js';
 
@@ -112,7 +119,7 @@ export interface AppState {
   rename: (username: string) => void;
   renameDevice: (label: string) => void;
   setLocale: (locale: Locale) => void;
-  host: (name: string, rules: Partial<RulesConfig>) => Promise<void>;
+  host: (name: string, rules: Partial<RulesConfig>, mode?: GameMode) => Promise<void>;
   /**
    * A solo game against a local auto-dealer: no network, no lobby, no
    * second human. The "opponent" is an unteamed, ephemeral identity that
@@ -141,6 +148,15 @@ export interface AppState {
   bet: (difficulty: Difficulty) => void;
   answer: (chosenIndex: number) => void;
   callTime: () => void;
+
+  /** Any pub quiz step, see quiz.ts in the engine. */
+  quiz: (body: QuizEventBody) => void;
+  /** Use one of this phone's own sets in the quiz. */
+  chooseOwnSet: (set: QuestionSet) => void;
+  /** Hand the quiz master role to someone, or take it. */
+  appointQuizMaster: (targetId: PlayerId) => void;
+  /** Remember that this quiz master looked at a question, to warn the next one. */
+  lookAt: (questionId: QuestionId) => void;
 }
 
 /**
@@ -187,6 +203,8 @@ export const useApp = create<AppState>((set, get) => {
     // into a console line naming the event and the reason.
     const loggedRejections = new Set<string>();
     let savedSize = -1;
+    let setHash = '';
+    lookedAt.clear();
     forgetOtherGames(store, last.gameId);
     session.subscribe((snapshot) => {
       set({ snapshot });
@@ -200,6 +218,18 @@ export const useApp = create<AppState>((set, get) => {
       if (snapshot.state !== null && snapshot.logSize !== savedSize) {
         savedSize = snapshot.logSize;
         saveEvents(store, last.gameId, session.log.events);
+      }
+      // Fetch the quiz's questions as soon as they are chosen, before the first
+      // one is asked. This phone may be where they came from, before a reload.
+      const chosen = snapshot.state?.quiz?.setHash ?? '';
+      if (chosen !== setHash) {
+        setHash = chosen;
+        if (chosen !== '' && localeForHash(chosen) === undefined) {
+          void findOwnSet(chosen).then((own) => {
+            if (own !== undefined) session.addSet(own);
+            else session.wantSet(chosen);
+          });
+        }
       }
     });
     store.set(LAST_GAME_KEY, JSON.stringify(last));
@@ -272,6 +302,8 @@ export const useApp = create<AppState>((set, get) => {
     });
   };
 
+  const lookedAt = new Set<QuestionId>();
+
   /** Counts attempts to open a game; an attempt that is no longer the latest gives up. */
   let attempt = 0;
   let search: AbortController | null = null;
@@ -332,6 +364,7 @@ export const useApp = create<AppState>((set, get) => {
     name: string,
     rules: Partial<RulesConfig>,
     solo: boolean,
+    mode: GameMode = 'dohhh',
   ): Promise<{ session: GameSession; identity: Identity } | null> => {
     const { identity, locale } = get();
     if (identity === null) return null;
@@ -345,6 +378,7 @@ export const useApp = create<AppState>((set, get) => {
       name,
       rules,
       packHash,
+      mode,
       makeLog: (id) => (log = new EventLog(id)),
     });
     const last = { gameId, joinCode, packHash, ...(solo ? { solo } : {}) };
@@ -416,8 +450,8 @@ export const useApp = create<AppState>((set, get) => {
       void i18n.changeLanguage(locale);
     },
 
-    host: async (name, rules) => {
-      if ((await create(name, rules, false)) !== null) navigate('/lobby');
+    host: async (name, rules, mode) => {
+      if ((await create(name, rules, false, mode)) !== null) navigate('/lobby');
     },
 
     hostSolo: async (rules) => {
@@ -554,6 +588,21 @@ export const useApp = create<AppState>((set, get) => {
       ),
     callTime: () =>
       commitActiveTurn((session, identity, turnIndex) => callTimeout(session.log, identity, turnIndex)),
+
+    quiz: (body) => commit((session, identity) => makeEvent(session.log, identity, body)),
+    chooseOwnSet: (set) => {
+      const setHash = get().session?.addSet(set);
+      if (setHash !== undefined) get().quiz({ type: 'quiz/set', setHash, name: set.name });
+    },
+    appointQuizMaster: (targetId) => {
+      const quiz = get().session?.state?.quiz;
+      const asked = new Set(quiz?.history.map((q) => q.questionId));
+      // Someone taking over has not looked at anything as quiz master.
+      const seen = quiz?.masterId === get().identity?.id ? [...lookedAt].filter((id) => !asked.has(id)) : [];
+      get().quiz({ type: 'quiz/master', targetId, seen: seen.slice(-MAX_SEEN) });
+      lookedAt.clear();
+    },
+    lookAt: (questionId) => void lookedAt.add(questionId),
   };
 
   /** A locally built event the log refused: a full log, or a bug on this device. */

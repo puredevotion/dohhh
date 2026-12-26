@@ -65,5 +65,11 @@
     "kick": "Kick",
     "confirm": "Confirm kick?"
   },
-  "title": "Lobby"
+  "title": "Lobby",
+  "quiz_master": {
+    "title": "Quiz master",
+    "description": "Asks the questions and is not on a team.",
+    "take": "Take the role",
+    "appoint": "Make quiz master"
+  }
 }

@@ -1,4 +1,14 @@
-import { createGame, createIdentity, EventLog, PACK_HASHES, type ContentPack, type Locale } from '@dohhh/engine';
+import {
+  createGame,
+  createIdentity,
+  EventLog,
+  makeEvent,
+  newQuestionSet,
+  PACK_HASHES,
+  setHash,
+  type ContentPack,
+  type Locale,
+} from '@dohhh/engine';
 import { SEED_PACK } from '@dohhh/engine/content/en';
 import { SEED_PACK_NL } from '@dohhh/engine/content/nl';
 import * as realNet from '@dohhh/net';
@@ -158,4 +168,53 @@ it('starts and resumes a solo game', async () => {
   const app = await loadApp();
   expect(await app.getState().resume()).toBe(true);
   expect(app.getState().snapshot?.state).toMatchObject({ phase: 'playing', turnIndex: 0 });
+});
+
+it('gives every phone the question set the quiz master picks', async () => {
+  const host = await loadApp();
+  await host.getState().host('Quiz', {}, 'quiz');
+  const { state } = host.getState().snapshot!;
+  const guest = createIdentity('Guest');
+  const phone = new realNet.GameSession({
+    gameId: state!.gameId,
+    joinCode: state!.joinCode,
+    identity: guest,
+    pack: SEED_PACK,
+    makeTransport: mesh.transportFactory,
+  });
+  const app = host.getState();
+  const set = newQuestionSet('Mine', 'Round 1');
+  app.chooseOwnSet(set);
+  // The guest's own app would ask for it on seeing `quiz.setHash`.
+  await pass(6_000);
+  expect(phone.state?.quiz?.setHash).toBe(setHash(set));
+  phone.wantSet(setHash(set));
+  await pass(6_000);
+  expect(phone.getSet(setHash(set))).toEqual(set);
+});
+
+it('fetches the set when joining a quiz that already uses one', async () => {
+  const identity = createIdentity('Host');
+  let log: EventLog | undefined;
+  const game = createGame({
+    identity,
+    name: 'Quiz',
+    packHash: PACK_HASHES.en,
+    mode: 'quiz',
+    makeLog: (id) => (log = new EventLog(id)),
+  });
+  const session = new realNet.GameSession({
+    ...game,
+    identity,
+    pack: SEED_PACK,
+    seed: log?.events ?? [],
+    makeTransport: mesh.transportFactory,
+  });
+  const set = newQuestionSet('Mine', 'Round 1');
+  session.commit(makeEvent(session.log, identity, { type: 'quiz/set', setHash: session.addSet(set), name: set.name }));
+
+  const app = await loadApp();
+  await app.getState().joinByTicket(realNet.buildTicket({ ...game, packHash: PACK_HASHES.en }));
+  await pass(12_000);
+  expect(app.getState().session?.getSet(setHash(set))).toEqual(set);
 });

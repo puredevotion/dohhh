@@ -15,5 +15,8 @@
   "streak_warning": "Een team hield de beurt {{count}} vragen op rij. Blijft dit gebeuren, zet dan \"beurt doorgeven na 3 op rij\" aan als host - anders zitten de andere teams alleen maar toe te kijken.",
   "streak_ok": "De beurt ging steeds rond, en dat is precies wat je wilt.",
   "done": "Klaar",
-  "no_category": "geen categorie gekozen"
+  "no_category": "geen categorie gekozen",
+  "shared_title": "{{names}} winnen samen",
+  "teams_correct": "{{correct}} van {{total}} teams goed",
+  "save_set": "Bewaar de set \"{{name}}\""
 }

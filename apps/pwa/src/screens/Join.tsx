@@ -1,12 +1,13 @@
-import { completeWord, isValidJoinCode, WORDS_PER_CODE } from '@dohhh/engine';
+import { isValidJoinCode, WORDS_PER_CODE } from '@dohhh/engine';
 import { parseScanned } from '@dohhh/net';
-import { Button, Card, Input, Spinner } from '@heroui/react';
+import { Button, Card, Spinner } from '@heroui/react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { navigate, useRoute } from '../lib/router.js';
 import { useApp } from '../lib/store.js';
 import { ActionBar, Notice, Screen } from '../ui/atoms.jsx';
+import { CodeInput } from '../ui/codeInput.jsx';
 import { QrCamera } from '../ui/qr.jsx';
 
 export function Join(): ReactNode {
@@ -96,16 +97,7 @@ export function Join(): ReactNode {
             <Card.Description>{t('four_words_description')}</Card.Description>
           </Card.Header>
           <Card.Content className="flex flex-col gap-3">
-            {words.map((word, index) => (
-              <WordField
-                key={index}
-                position={index + 1}
-                value={word}
-                onChange={(next) =>
-                  setWords((current) => current.map((w, i) => (i === index ? next : w)))
-                }
-              />
-            ))}
+            <CodeInput words={words} onChange={setWords} />
           </Card.Content>
         </Card>
       )}
@@ -127,54 +119,5 @@ export function Join(): ReactNode {
         </Button>
       </ActionBar>
     </Screen>
-  );
-}
-
-/**
- * One word, with completions. Typing four dictionary words on a phone keyboard
- * is the failure point of every code-based join flow, so each field offers the
- * matching words as soon as two letters are in.
- */
-function WordField({
-  position,
-  value,
-  onChange,
-}: {
-  position: number;
-  value: string;
-  onChange: (next: string) => void;
-}): ReactNode {
-  const { t } = useTranslation('join');
-  const matches = value.trim().length >= 2 ? completeWord(value, 4) : [];
-  const exact = matches.length === 1 && matches[0] === value.trim().toLowerCase();
-
-  return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-center gap-2">
-        <span className="w-4 shrink-0 text-center font-mono text-xs text-muted">
-          {position}
-        </span>
-        <Input
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          placeholder={t('word_placeholder')}
-          aria-label={t('word_label', { position })}
-          autoComplete="off"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          fullWidth
-        />
-      </div>
-      {matches.length > 0 && !exact && (
-        <div className="ml-6 flex flex-wrap gap-1.5">
-          {matches.map((match) => (
-            <Button key={match} variant="ghost" size="sm" onPress={() => onChange(match)}>
-              {match}
-            </Button>
-          ))}
-        </div>
-      )}
-    </div>
   );
 }

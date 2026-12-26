@@ -32,5 +32,14 @@
   "finish_round": {
     "label": "Finish the round",
     "description": "When a team reaches the target, the others still get their turn. A tie goes to sudden death."
-  }
+  },
+  "mode": {
+    "label": "Kind of game",
+    "dohhh": "Dohhh",
+    "quiz": "Pub quiz",
+    "dohhh_description": "Teams take turns and bet on how hard a question they can take.",
+    "quiz_description": "One quiz master asks, every team answers at once. No timers."
+  },
+  "default_quiz_name": "Pub quiz",
+  "notice_quiz": "You start as quiz master and are not on a team. You need at least two teams with a player each."
 }

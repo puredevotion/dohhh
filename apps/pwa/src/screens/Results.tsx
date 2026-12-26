@@ -1,10 +1,12 @@
-import { categoryName, scoreboard, streakHistogram, type GameState } from '@dohhh/engine';
-import { Button, Card, Chip } from '@heroui/react';
+import { categoryName, leadingTeams, streakHistogram, type GameState, type QuizState } from '@dohhh/engine';
+import { Button, Card } from '@heroui/react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useApp } from '../lib/store.js';
 import { ActionBar, Notice, Screen } from '../ui/atoms.jsx';
+import { useIncomingSet } from '../ui/incomingSet.jsx';
+import { Standings } from '../ui/standings.jsx';
 
 export function Results(): ReactNode {
   const { t } = useTranslation('results');
@@ -15,70 +17,63 @@ export function Results(): ReactNode {
   const state = snapshot?.state ?? null;
   if (state === null) return null;
 
-  const standings = scoreboard(state);
-  const winner = standings.find((row) => row.team.id === state.winnerTeamId);
+  const winner = state.teams.find((team) => team.id === state.winnerTeamId);
+  const shared =
+    state.quiz === null || winner !== undefined
+      ? []
+      : leadingTeams(state).map((id) => state.teams.find((team) => team.id === id)?.name ?? '');
 
   return (
     <Screen
-      title={winner === undefined ? t('game_over') : t('winner_title', { name: winner.team.name })}
+      title={
+        winner !== undefined
+          ? t('winner_title', { name: winner.name })
+          : shared.length > 0
+            ? t('shared_title', { names: shared.join(' & ') })
+            : t('game_over')
+      }
       subtitle={
         state.suddenDeath
           ? t('sudden_death_subtitle')
-          : t('standings_subtitle', {
+          : state.quiz !== null
+            ? t('questions_count', { count: state.quiz.history.length })
+            : t('standings_subtitle', {
               rounds: t('rounds_count', { count: state.roundIndex }),
               questions: t('questions_count', { count: state.history.length }),
             })
       }
     >
-      <div className="flex flex-col gap-2">
-        {standings.map((row) => (
-          <div
-            key={row.team.id}
-            className={`flex items-baseline justify-between gap-3 rounded-xl border px-4 py-3 ${
-              row.team.id === state.winnerTeamId
-                ? 'border-success/60 bg-success/10'
-                : 'border-border/30'
-            }`}
-          >
-            <span className="flex min-w-0 items-baseline gap-2">
-              <span className="font-mono text-xs text-muted">{row.rank}</span>
-              <span className="truncate font-medium">{row.team.name}</span>
-              {row.team.id === state.winnerTeamId && (
-                <Chip color="success" variant="soft" size="sm">
-                  {t('winner_chip')}
-                </Chip>
-              )}
-            </span>
-            <span className="font-mono tabular-nums">{row.score}</span>
-          </div>
-        ))}
-      </div>
+      <Standings state={state} />
+
+      {state.quiz !== null && <QuizRecap quiz={state.quiz} />}
 
       <StreakReport state={state} />
 
-      <Card variant="secondary">
-        <Card.Header>
-          <Card.Title className="text-base">{t('every_question_title')}</Card.Title>
-        </Card.Header>
-        <Card.Content className="flex max-h-72 flex-col gap-1.5 overflow-y-auto text-sm">
-          {state.history.map((record) => (
-            <div key={record.turnIndex} className="flex items-baseline justify-between gap-3">
-              <span className="min-w-0 truncate text-muted">
-                {state.teams.find((t2) => t2.id === record.teamId)?.name ?? t('team_fallback')} -{' '}
-                {record.categoryId === '' ? t('no_category') : categoryName(record.categoryId, locale)}{' '}
-                <span className="text-muted">({tc(`tiers.${record.difficulty}`)})</span>
-              </span>
-              <span
-                className={`font-mono tabular-nums ${
-                  record.delta > 0 ? 'text-success' : 'text-danger-text'
-                }`}
-              >
-                {record.delta > 0 ? `+${record.delta}` : record.delta}
-              </span>
-            </div>
-          ))}
-        </Card.Content>
-      </Card>
+      {state.quiz === null && (
+        <Card variant="secondary">
+          <Card.Header>
+            <Card.Title className="text-base">{t('every_question_title')}</Card.Title>
+          </Card.Header>
+          <Card.Content className="flex max-h-72 flex-col gap-1.5 overflow-y-auto text-sm">
+            {state.history.map((record) => (
+              <div key={record.turnIndex} className="flex items-baseline justify-between gap-3">
+                <span className="min-w-0 truncate text-muted">
+                  {state.teams.find((t2) => t2.id === record.teamId)?.name ?? t('team_fallback')} -{' '}
+                  {record.categoryId === '' ? t('no_category') : categoryName(record.categoryId, locale)}{' '}
+                  <span className="text-muted">({tc(`tiers.${record.difficulty}`)})</span>
+                </span>
+                <span
+                  className={`font-mono tabular-nums ${
+                    record.delta > 0 ? 'text-success' : 'text-danger-text'
+                  }`}
+                >
+                  {record.delta > 0 ? `+${record.delta}` : record.delta}
+                </span>
+              </div>
+            ))}
+          </Card.Content>
+        </Card>
+      )}
 
       <ActionBar>
         <Button variant="primary" size="lg" fullWidth onPress={leave}>
@@ -86,6 +81,44 @@ export function Results(): ReactNode {
         </Button>
       </ActionBar>
     </Screen>
+  );
+}
+
+/** Every question with how many teams got it, and a way to keep the set it came from. */
+function QuizRecap({ quiz }: { quiz: QuizState }): ReactNode {
+  const { t } = useTranslation('results');
+  const { t: tc } = useTranslation('common');
+  const set = useApp((s) => (s.snapshot === null ? undefined : s.session?.getSet(quiz.setHash)));
+  const incoming = useIncomingSet();
+  return (
+    <>
+      {incoming.notice}
+      {set !== undefined && (
+        <Button variant="secondary" fullWidth onPress={() => void incoming.offer(set)}>
+          {t('save_set', { name: set.name })}
+        </Button>
+      )}
+      <Card variant="secondary">
+        <Card.Header>
+          <Card.Title className="text-base">{t('every_question_title')}</Card.Title>
+        </Card.Header>
+        <Card.Content className="flex max-h-72 flex-col gap-1.5 overflow-y-auto text-sm">
+          {quiz.history.map((question) => (
+            <div key={question.index} className="flex items-baseline justify-between gap-3">
+              <span className="min-w-0 truncate text-muted">
+                {question.category} ({tc(`tiers.${question.difficulty}`)})
+              </span>
+              <span className="shrink-0 tabular-nums">
+                {t('teams_correct', {
+                  correct: Object.values(question.deltas).filter((delta) => delta > 0).length,
+                  total: Object.keys(question.deltas).length,
+                })}
+              </span>
+            </div>
+          ))}
+        </Card.Content>
+      </Card>
+    </>
   );
 }
 

@@ -65,5 +65,11 @@
     "kick": "Verwijderen",
     "confirm": "Verwijderen bevestigen?"
   },
-  "title": "Lobby"
+  "title": "Lobby",
+  "quiz_master": {
+    "title": "Quizmaster",
+    "description": "Stelt de vragen en zit niet in een team.",
+    "take": "Rol overnemen",
+    "appoint": "Maak quizmaster"
+  }
 }

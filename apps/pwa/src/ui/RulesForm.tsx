@@ -10,45 +10,48 @@ import { useTranslation } from 'react-i18next';
  * defaults are spec-faithful, and the levers exist because a group that hits the
  * failure mode should be able to fix its own game without waiting for a release.
  *
- * `mode` picks the wording ('create' or 'solo'), and solo has no other teams to
- * finish a round with. `children` gets the rules, or `null` while they are invalid.
+ * `mode` picks what applies: solo has no other teams to finish a round with, and
+ * a pub quiz has no turns or target at all. `children` gets the rules, or `null` while they are invalid.
  */
 export function RulesForm({
   mode,
   children,
 }: {
-  mode: 'create' | 'solo';
+  mode: 'create' | 'solo' | 'quiz';
   children: (rules: Partial<RulesConfig> | null) => ReactNode;
 }): ReactNode {
-  const { t } = useTranslation(mode);
+  const { t } = useTranslation(mode === 'solo' ? 'solo' : 'create');
   const [capStreak, setCapStreak] = useState(false);
   const [floorScore, setFloorScore] = useState(false);
   const [finishTheRound, setFinishTheRound] = useState(false);
   const [target, setTarget] = useState(String(DEFAULT_RULES.targetScore));
 
   const targetScore = Number.parseInt(target, 10);
-  const targetOk = Number.isFinite(targetScore) && targetScore >= 5 && targetScore <= 1000;
+  const quiz = mode === 'quiz';
+  const targetOk = quiz || (Number.isFinite(targetScore) && targetScore >= 5 && targetScore <= 1000);
 
   return (
     <>
-      <Card>
-        <Card.Header>
-          <Card.Title>{t('target_card.title')}</Card.Title>
-          <Card.Description>
-            {t('target_card.description', { target: DEFAULT_RULES.targetScore })}
-          </Card.Description>
-        </Card.Header>
-        <Card.Content>
-          <Input
-            value={target}
-            onChange={(event) => setTarget(event.target.value)}
-            inputMode="numeric"
-            aria-label={t('target_label')}
-            fullWidth
-          />
-          {!targetOk && <p className="mt-2 text-xs text-danger-text">{t('target_error')}</p>}
-        </Card.Content>
-      </Card>
+      {!quiz && (
+        <Card>
+          <Card.Header>
+            <Card.Title>{t('target_card.title')}</Card.Title>
+            <Card.Description>
+              {t('target_card.description', { target: DEFAULT_RULES.targetScore })}
+            </Card.Description>
+          </Card.Header>
+          <Card.Content>
+            <Input
+              value={target}
+              onChange={(event) => setTarget(event.target.value)}
+              inputMode="numeric"
+              aria-label={t('target_label')}
+              fullWidth
+            />
+            {!targetOk && <p className="mt-2 text-xs text-danger-text">{t('target_error')}</p>}
+          </Card.Content>
+        </Card>
+      )}
 
       <Card>
         <Card.Header>
@@ -56,9 +59,11 @@ export function RulesForm({
           <Card.Description>{t('rules_card.description')}</Card.Description>
         </Card.Header>
         <Card.Content className="flex flex-col gap-4">
-          <Rule on={capStreak} set={setCapStreak} label={t('cap_streak.label')}>
-            {t('cap_streak.description')}
-          </Rule>
+          {!quiz && (
+            <Rule on={capStreak} set={setCapStreak} label={t('cap_streak.label')}>
+              {t('cap_streak.description')}
+            </Rule>
+          )}
           <Rule on={floorScore} set={setFloorScore} label={t('floor_score.label')}>
             {t('floor_score.description')}
           </Rule>
@@ -73,10 +78,10 @@ export function RulesForm({
       {children(
         targetOk
           ? {
-              targetScore,
-              maxCorrectStreakPerTurn: capStreak ? 3 : null,
               scoreFloor: floorScore ? 0 : null,
-              finishTheRound,
+              ...(quiz
+                ? {}
+                : { targetScore, maxCorrectStreakPerTurn: capStreak ? 3 : null, finishTheRound }),
             }
           : null,
       )}
