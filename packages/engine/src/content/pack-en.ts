@@ -55,9 +55,13 @@ import { SPANISH_HISTORY } from './spanishhistory.js';
 import { SWISS_HISTORY } from './swisshistory.js';
 import { THEORETICAL_PHYSICS } from './theoreticalphysics.js';
 import { VIDEOGAMES } from './videogames.js';
+import { GASTRONOMY } from './gastronomy.js';
+import { OENOLOGY } from './oenology.js';
+import { COOKING } from './cooking.js';
+import { FOOD_HISTORY } from './foodhistory.js';
 
 /**
- * The bundled bank: sixty-one categories, four tiers (bscba/msc/phd/
+ * The bundled bank: sixty-five categories, four tiers (bscba/msc/phd/
  * professor), fifteen questions each.
  *
  * Each category's content lives in a base chunk and (for the categories that
@@ -136,5 +140,9 @@ export const SEED_PACK: ContentPack = {
     ...expand('centralasiadev', CENTRAL_ASIA_DEV),
     ...expand('microecon', MICROECON),
     ...expand('macroecon', MACROECON),
+    ...expand('gastronomy', GASTRONOMY),
+    ...expand('oenology', OENOLOGY),
+    ...expand('cooking', COOKING),
+    ...expand('foodhistory', FOOD_HISTORY),
   ],
 };

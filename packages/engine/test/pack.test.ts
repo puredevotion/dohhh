@@ -47,7 +47,7 @@ describe.each([
 
   it('covers every category at every difficulty', () => {
     const stats = packStats(pack);
-    expect(CATEGORY_IDS.length).toBe(61);
+    expect(CATEGORY_IDS.length).toBe(65);
     expect(stats.total).toBe(CATEGORY_IDS.length * DIFFICULTY_ORDER.length * 15);
     expect(stats.thinnest.count).toBeGreaterThanOrEqual(15);
   });

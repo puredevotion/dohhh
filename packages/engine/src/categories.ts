@@ -71,6 +71,10 @@ export const CATEGORIES: readonly Category[] = [
   { id: 'centralasiadev', name: 'Central Asian Development', glyph: 'CD' },
   { id: 'microecon', name: 'Microeconomics', glyph: 'MI' },
   { id: 'macroecon', name: 'Macroeconomics', glyph: 'MC' },
+  { id: 'gastronomy', name: 'Contemporary Gastronomy', glyph: 'GA' },
+  { id: 'oenology', name: 'Viticulture & Oenology', glyph: 'VI' },
+  { id: 'cooking', name: 'Cooking Techniques & Food Science', glyph: 'CU' },
+  { id: 'foodhistory', name: 'Food Trends & Menu History', glyph: 'MH' },
 ];
 
 export const CATEGORY_IDS: readonly CategoryId[] = CATEGORIES.map((c) => c.id);
@@ -148,6 +152,10 @@ export const CATEGORY_NAMES_NL: Readonly<Record<CategoryId, string>> = {
   centralasiadev: 'Centraal-Aziatische Ontwikkeling',
   microecon: 'Micro-economie',
   macroecon: 'Macro-economie',
+  gastronomy: 'Hedendaagse Gastronomie',
+  oenology: 'Wijnbouw & Oenologie',
+  cooking: 'Kooktechnieken & Bereidingswijzen',
+  foodhistory: 'Eettrends & Menugeschiedenis',
 };
 
 export function categoryName(id: CategoryId, locale: Locale = 'en'): string {
