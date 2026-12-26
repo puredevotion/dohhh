@@ -1,6 +1,6 @@
 #!/bin/sh
 # secrets.sh BASE: fail when a commit after BASE adds a secret. Without a usable BASE it checks the last commit only.
-# Not the whole history: old commits hold a TURN login that no longer ships and has to be revoked at the provider.
+# Not the whole history: old commits hold the TURN logins, from before they moved to Pages secrets.
 set -eu
 version=8.30.1
 sha256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb

@@ -60,8 +60,8 @@ game against a local auto-dealer - no second device, no network at all.
 ## Getting it onto your friends' phones
 
 `pnpm build` writes a static `apps/pwa/dist/`, so "deploying" is copying a
-directory. The one optional extra is a small function that hands out TURN
-credentials, see below. The one hard constraint is that it must be
+directory. The one optional extra is a small function that hands out the TURN
+logins, see below. The one hard constraint is that it must be
 served over **HTTPS** (or `localhost`). That is not only the camera rule above:
 Trystero derives its relay topic through `crypto.subtle`, which browsers expose
 in secure contexts only, so over plain `http://192.168.x.x` or a `file://` URL
@@ -87,7 +87,7 @@ fails with a bare 403 rather than saying so. If you keep these in a secret
 store, decrypt into the environment rather than teaching the script your store.
 
 That yields `https://dohhh-dce.pages.dev` with a real certificate: no accounts, no
-database. For players on different networks, also set the two TURN secrets, see
+database. For players on different networks, also set the TURN secrets, see
 [`DEPLOY.md`](DEPLOY.md). Send the URL. A custom domain can CNAME to the
 project later, but that buys nothing for a first test.
 
@@ -123,8 +123,8 @@ hand over a directory:
 - **Deploy before, not during.** Devices offer the update in a banner, so a
   redeploy mid-game can leave them on different question packs, and the protocol
   refuses mismatched packs at the door by design.
-- **Same Wi-Fi is still preferred, but mixed networks now work.** A TURN relay
-  serves as a fallback, once its secrets are set (see `DEPLOY.md`), for
+- **Same Wi-Fi is still preferred, but mixed networks now work.** Two TURN
+  relays serve as a fallback (see `DEPLOY.md`), for
   symmetric NAT, carrier networks, and players split across different networks (one on Wi-Fi, one on 5G); it's
   only used when a direct connection fails, so same-Wi-Fi games never touch
   it. If the lobby stalls for two minutes with nobody arriving, check the code
@@ -184,7 +184,7 @@ Nostr relays carrying ICE candidates only, on a topic that is a hash of the join
 code rather than the code itself. A TURN relay is a
 fallback for the cases direct connection can't reach - symmetric NAT, carrier
 networks, players split across different networks entirely - used only when
-STUN-assisted direct connection fails. Its credentials are short-lived and come
+STUN-assisted direct connection fails. Two providers back each other up, and their logins come
 from `/turn`, the only server code in this repo; it is the one exception to "nothing but
 the players' devices carries game traffic," and it carries only opaque, already
 end-to-end-encrypted WebRTC packets, never plaintext game state. If nobody

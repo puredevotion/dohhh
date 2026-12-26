@@ -42,7 +42,7 @@ Consequences we accept and surface rather than hide:
 
 | Limit | Why | What the app does |
 | --- | --- | --- |
-| TURN relay for some networks | Symmetric NAT and most mobile carriers block direct connections | `/turn`, a small Pages Function, hands out short-lived Cloudflare TURN credentials. Without its secrets the app is STUN-only and the lobby says so when nobody arrives. |
+| TURN relay for some networks | Symmetric NAT and most mobile carriers block direct connections | Two providers, ExpressTURN and Metered, so one can stand in for the other. `/turn`, a small Pages Function, hands out their logins, which keeps them out of git but not secret from players. |
 | Full mesh, O(n^2) | Every peer holds a connection to every other | No cap in the engine, tested to 8 devices, lobby warns above 10. Host-relay star topology is the known fix if playtests demand it. |
 | Public relays | Somebody has to carry the handshake | If none are reachable, the app says that, plainly. |
 

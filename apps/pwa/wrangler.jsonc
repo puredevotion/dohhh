@@ -1,6 +1,6 @@
 {
   // Cloudflare Pages project for the Dohhh PWA. Pages is a plain static host
-  // here, plus one Function (functions/turn.ts) for TURN credentials. It
+  // here, plus one Function (functions/turn.ts) for the TURN logins. It
   // comes with a real certificate, which the P2P layer requires (see the README
   // section "Getting it onto your friends' phones").
   //
