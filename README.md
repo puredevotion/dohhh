@@ -71,7 +71,7 @@ merely camera-less.
 ### Cloudflare Pages
 
 ```bash
-scripts/deploy-pages.sh          # verify, build, publish to dohhh.pages.dev
+scripts/deploy-pages.sh          # verify, build, publish to dohhh-dce.pages.dev
 ```
 
 The script reads two variables from the environment and refuses to start
@@ -86,7 +86,7 @@ The scope matters. A token minted for DNS edits will not deploy Pages, and it
 fails with a bare 403 rather than saying so. If you keep these in a secret
 store, decrypt into the environment rather than teaching the script your store.
 
-That yields `https://dohhh.pages.dev` with a real certificate: no accounts, no
+That yields `https://dohhh-dce.pages.dev` with a real certificate: no accounts, no
 database. For players on different networks, also set the two TURN secrets, see
 [`DEPLOY.md`](DEPLOY.md). Send the URL. A custom domain can CNAME to the
 project later, but that buys nothing for a first test.

@@ -25,7 +25,7 @@ expire after 12 hours.
    pnpm dlx wrangler@4 pages secret put TURN_KEY_API_TOKEN --project-name dohhh
    ```
 
-3. Check: `curl -i https://dohhh.pages.dev/turn` answers 200. 503 means the
+3. Check: `curl -i https://dohhh-dce.pages.dev/turn` answers 200. 503 means the
    secrets are missing, and only direct connections will work.
 
 Cloudflare bills relayed traffic after 1,000 GB. Anyone can ask `/turn` for

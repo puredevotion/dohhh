@@ -53,7 +53,7 @@ Published. Three things before you send the link round:
   * Open it once yourself and check the padlock. The four-word join code and
     the QR scanner both need the secure context; if the URL is http:// or the
     cert is untrusted, peers will not find each other at all.
-  * Check that https://<project>.pages.dev/turn answers 200. A 503 means the
+  * Check that /turn on the deployed site answers 200. A 503 means the
     TURN secrets are missing (DEPLOY.md), and players on different networks
     may not find each other.
   * Do not re-run this mid-session. Devices are offered the update, and one on
