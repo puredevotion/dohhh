@@ -10,4 +10,5 @@ export * from './ticket.js';
 export * from './transport.js';
 export * from './session.js';
 export * from './discover.js';
+export * from './sets.js';
 export * from './storage.js';
