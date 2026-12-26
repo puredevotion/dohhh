@@ -37,6 +37,11 @@ const storedLocale = (() => {
   }
 })();
 
+// Screen readers pick a voice from this.
+i18next.on('languageChanged', (language) => {
+  if (typeof document !== 'undefined') document.documentElement.lang = language;
+});
+
 void i18next.use(initReactI18next).init({
   lng: storedLocale === 'nl' ? 'nl' : 'en',
   fallbackLng: 'en',

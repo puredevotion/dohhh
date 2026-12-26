@@ -1,21 +1,19 @@
 import type { GameId, Identity, SignedEvent } from '@dohhh/engine';
 
 /**
- * Persistence, abstracted to one interface with three methods.
- *
- * The PWA backs this with localStorage and the React Native shell with
- * AsyncStorage; neither difference is allowed to reach the session or the
- * engine. Everything stored is local to the device - there is nowhere else for
+ * Persistence, abstracted so tests need no browser. Everything stored is local to the device - there is nowhere else for
  * it to go.
  */
 export interface KeyValueStore {
   get(key: string): string | null;
   set(key: string, value: string): void;
   remove(key: string): void;
+  keys(): string[];
 }
 
 const IDENTITY_KEY = 'dohhh.identity.v1';
-const gameKey = (gameId: GameId): string => `dohhh.game.${gameId}.v1`;
+const GAME_PREFIX = 'dohhh.game.';
+const gameKey = (gameId: GameId): string => `${GAME_PREFIX}${gameId}.v1`;
 
 // Ed25519 keys are 32 raw bytes, hex-encoded; the player id is `dh_` plus 12
 // lowercase base32 characters (see identity.ts). Checking `typeof === 'string'`
@@ -52,10 +50,6 @@ export function saveIdentity(store: KeyValueStore, identity: Identity): void {
   store.set(IDENTITY_KEY, JSON.stringify(identity));
 }
 
-export function clearIdentity(store: KeyValueStore): void {
-  store.remove(IDENTITY_KEY);
-}
-
 /**
  * A game is its log, so saving the log is saving the game. Reloading the tab
  * mid-round rejoins where it left off, and the peers backfill anything missed.
@@ -75,6 +69,13 @@ export function saveEvents(store: KeyValueStore, gameId: GameId, events: readonl
   store.set(gameKey(gameId), JSON.stringify(events));
 }
 
+/** Only the last game can be resumed, and browsers cap storage at about 5 MB. */
+export function forgetOtherGames(store: KeyValueStore, keep: GameId): void {
+  for (const key of store.keys()) {
+    if (key.startsWith(GAME_PREFIX) && key !== gameKey(keep)) store.remove(key);
+  }
+}
+
 /** In-memory store, for tests and for a browser with storage blocked. */
 export function memoryStore(): KeyValueStore {
   const map = new Map<string, string>();
@@ -86,6 +87,7 @@ export function memoryStore(): KeyValueStore {
     remove: (key) => {
       map.delete(key);
     },
+    keys: () => [...map.keys()],
   };
 }
 
@@ -105,6 +107,8 @@ export function webStore(
     getItem(k: string): string | null;
     setItem(k: string, v: string): void;
     removeItem(k: string): void;
+    key(index: number): string | null;
+    readonly length: number;
   },
   onDegraded?: () => void,
 ): KeyValueStore {
@@ -117,27 +121,38 @@ export function webStore(
   };
   return {
     get: (key) => {
+      // A write that did not fit is newer than whatever storage still holds.
+      const unsaved = fallback.get(key);
+      if (unsaved !== null) return unsaved;
       try {
         return storage.getItem(key);
       } catch {
         degrade();
-        return fallback.get(key);
+        return null;
       }
     },
     set: (key, value) => {
       try {
         storage.setItem(key, value);
+        fallback.remove(key);
       } catch {
         degrade();
         fallback.set(key, value);
       }
     },
     remove: (key) => {
+      fallback.remove(key);
       try {
         storage.removeItem(key);
       } catch {
         degrade();
-        fallback.remove(key);
+      }
+    },
+    keys: () => {
+      try {
+        return Array.from({ length: storage.length }, (_, i) => storage.key(i) ?? '');
+      } catch {
+        return [];
       }
     },
   };

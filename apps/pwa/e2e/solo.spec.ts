@@ -48,10 +48,10 @@ test('single player: an unanswered question times out on its own', async ({ page
 
   await startSoloGame(page);
 
-  // "Easy Peasy" is the graduate tier - 45s to answer. Advance the clock past
+  // "Easy peasy" allows 45s to answer. Advance the clock past
   // that without ever answering; before the fix, nothing in solo mode ever
   // called time, so this question would sit open forever.
-  await page.getByText('Easy Peasy', { exact: true }).click();
+  await page.getByText('Easy peasy', { exact: true }).click();
   await expect(page.getByRole('button', { name: /^A/ })).toBeVisible();
 
   await page.clock.fastForward(46_000);

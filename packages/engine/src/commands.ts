@@ -1,7 +1,7 @@
 import type { GameEventBody, SignedEvent } from './events.js';
 import { createEvent } from './events.js';
 import type { Identity } from './identity.js';
-import { newGameId, newTeamId, newTurnNonce } from './ids.js';
+import { newGameId, newTeamId, newTurnNonce, randomHex } from './ids.js';
 import type { EventLog } from './log.js';
 import { randomJoinCode } from './joincode.js';
 import type { RulesConfig } from './rules.js';
@@ -9,10 +9,8 @@ import { normalizeRules } from './rules.js';
 import type { CategoryId, Difficulty, GameId, PlayerId, TeamId } from './types.js';
 
 /**
- * These names ride in a wire event, so a UI's `maxLength` on an `<input>` is
- * not a real bound - a hand-crafted event, or a client that skips the form
- * entirely, bypasses it. Clamping here is the actual boundary; the UI limit
- * is just the same number applied early for a better typing experience.
+ * Tidies what this device sends. What other devices send is checked by
+ * `checkEvent`, which is the actual boundary.
  */
 const MAX_NAME_LENGTH = 40;
 
@@ -71,7 +69,8 @@ export function createGame(options: {
   readonly now?: number;
 }): NewGame {
   const joinCode = options.joinCode ?? randomJoinCode();
-  const gameId = newGameId(options.identity.id, joinCode);
+  const salt = randomHex(8);
+  const gameId = newGameId(options.identity.id, joinCode, salt);
   const log = options.makeLog(gameId);
   const created = makeEvent(
     log,
@@ -80,6 +79,7 @@ export function createGame(options: {
       type: 'game/created',
       name: clampName(options.name, 'Dohhh game'),
       joinCode,
+      salt,
       rules: normalizeRules(options.rules),
       packHash: options.packHash,
     },

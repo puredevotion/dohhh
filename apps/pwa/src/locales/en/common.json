@@ -42,5 +42,21 @@
     "unavailable": "Camera unavailable.",
     "no_camera": "This device has no camera the browser can use.",
     "https_required": "Browsers only allow camera access over HTTPS (or on localhost). Use the four-word code instead."
+  },
+  "errors": {
+    "log_full": "This game has grown too large to accept anything else.",
+    "not_accepted": "That did not go through. Try again.",
+    "not_caught_up": "That did not go through - the game has not caught up yet.",
+    "pack_load": "Could not load the questions. Check this device is online and try again."
+  },
+  "update": {
+    "ready": "A newer version is ready. Everyone should update before you start.",
+    "later": "Later",
+    "now": "Update now"
+  },
+  "crash": {
+    "title": "Something went wrong",
+    "description": "The game hit an error it could not recover from.",
+    "reload": "Reload"
   }
 }

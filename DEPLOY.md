@@ -10,6 +10,27 @@
   - `CLOUDFLARE_API_TOKEN` — scoped to **Account / Cloudflare Pages / Edit**. A DNS-scoped token 403s here.
   - `CLOUDFLARE_ACCOUNT_ID`
 
+## TURN relay (once)
+
+Players on different networks often need a relay. Its key stays in a Pages
+Function (`apps/pwa/functions/turn.ts`); browsers only get credentials that
+expire after 12 hours.
+
+1. Cloudflare dashboard > Realtime > TURN Server > create a key. The secret is
+   shown once.
+2. Store both parts, then deploy (secrets apply from the next deploy):
+
+   ```bash
+   pnpm dlx wrangler@4 pages secret put TURN_KEY_ID --project-name dohhh
+   pnpm dlx wrangler@4 pages secret put TURN_KEY_API_TOKEN --project-name dohhh
+   ```
+
+3. Check: `curl -i https://dohhh.pages.dev/turn` answers 200. 503 means the
+   secrets are missing, and only direct connections will work.
+
+Cloudflare bills relayed traffic after 1,000 GB. Anyone can ask `/turn` for
+credentials, so keep an eye on usage; deleting the key stops it at once.
+
 ## Run
 
 ```bash
@@ -19,7 +40,7 @@ bash scripts/deploy-pages.sh
 
 ## What the script does
 
-- `pnpm verify` — lint + typecheck + test + build. Fails closed: a broken build never gets published, since every open device auto-updates to whatever's live.
+- `pnpm verify` — lint + typecheck + test + build. Fails closed: a broken build never gets published, since every open device is offered whatever's live.
 - `wrangler pages project create dohhh` — idempotent-ish, tolerates "already exists".
 - `wrangler pages deploy apps/pwa/dist --project-name dohhh --branch main`.
 - Prints the deploy URL + a same-cert / same-pack-version reminder.
@@ -27,7 +48,7 @@ bash scripts/deploy-pages.sh
 ## Before sending the link around
 
 - Open it yourself, check the padlock. Join code + QR scanner need a secure context — http:// or an untrusted cert means peers can't find each other.
-- **Never redeploy mid-session.** Devices auto-update; a device on the new question pack refuses to play one still on the old (by design — see README R-15).
+- **Never redeploy mid-session.** Devices are offered the update; a device on the new question pack refuses to play one still on the old (by design — see README R-15).
 
 ## Gotchas
 

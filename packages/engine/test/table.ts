@@ -13,8 +13,7 @@ import {
   makeEvent,
   openTeam,
   reduce,
-  SEED_PACK,
-  SEED_PACK_HASH,
+  PACK_HASHES,
   startGame,
   type CategoryId,
   type Difficulty,
@@ -24,6 +23,7 @@ import {
   type SignedEvent,
   type TeamId,
 } from '../src/index.js';
+import { SEED_PACK } from '../src/content/pack-en.js';
 
 /**
  * A whole game around one table, driven synchronously.
@@ -46,7 +46,7 @@ export class Table {
     const game = createGame({
       identity: host,
       name: 'Test game',
-      packHash: SEED_PACK_HASH,
+      packHash: PACK_HASHES.en,
       ...(rules === undefined ? {} : { rules }),
       makeLog: (gameId) => {
         created = new EventLog(gameId);

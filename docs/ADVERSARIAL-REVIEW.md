@@ -1,5 +1,8 @@
 # Adversarial product review — Dohhh
 
+> **Historical.** Written before the game was built. Rulings about a 150-point
+> target, three tiers and a native app no longer describe the code.
+
 **Method:** SVPG-style pre-build risk assault. Four risks, asked in Cagan's
 order because that is the order they kill products in:
 

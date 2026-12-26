@@ -40,6 +40,13 @@ export interface InsertResult {
 export const MAX_LOG_EVENTS = 20_000;
 
 /**
+ * An honest clock is at most one ahead of a log it has seen, so a bigger jump
+ * than a full log is garbage. Without this, one event with a huge clock leaves
+ * no room for later events to sort after it.
+ */
+const MAX_LAMPORT_JUMP = MAX_LOG_EVENTS;
+
+/**
  * An append-only, totally-ordered, self-verifying event log.
  *
  * This is the only durable thing in the system: there is no server, so a game
@@ -63,6 +70,7 @@ export class EventLog {
     if (this.ordered.length >= MAX_LOG_EVENTS) return { accepted: false, reason: 'log-full' };
     const rejection = checkEvent(event, this.gameId);
     if (rejection !== null) return { accepted: false, reason: rejection };
+    if (event.lamport > this.maxLamport + MAX_LAMPORT_JUMP) return { accepted: false, reason: 'malformed' };
 
     this.byId.set(event.id, event);
     insertSorted(this.ordered, event);
@@ -122,15 +130,6 @@ export class EventLog {
     return false;
   }
 
-  /** Authors whose history has a hole, for diagnostics. */
-  gapAuthors(): PlayerId[] {
-    const out: PlayerId[] = [];
-    for (const [author, state] of this.authors) {
-      if (state.contiguous < state.max) out.push(author);
-    }
-    return out;
-  }
-
   private recordSeq(author: PlayerId, seq: number): void {
     let state = this.authors.get(author);
     if (state === undefined) {
@@ -161,10 +160,6 @@ export class EventLog {
    */
   digest(): string {
     return sha256Hex(this.ordered.map((event) => event.id).join(''));
-  }
-
-  toJSON(): readonly SignedEvent[] {
-    return this.ordered;
   }
 }
 

@@ -105,17 +105,7 @@ export function parseScanned(input: string): JoinTicket | null {
   return null;
 }
 
-/**
- * The refusal-at-the-door vocabulary: a closed set of reasons a *join
- * attempt itself* never gets to happen, paired with {@link explainRefusal}
- * to turn a code into a sentence. This is the sibling of `explainRejection`
- * (packages/engine/src/events.ts) for the other half of the codebase's
- * error surface - that one explains why an *already-connected* peer's
- * event got refused; this one explains why a peer never got in at all.
- * Two shapes, not one, because they answer different questions - see the
- * comment above `explainRejection` for why forcing them into a single
- * shape would cost more than it buys.
- */
+/** Why a join attempt never gets to happen. The app puts the reason into words. */
 export type TicketRefusal = 'protocol-mismatch' | 'pack-mismatch';
 
 /**
@@ -134,10 +124,4 @@ export function checkTicket(
   if (ticket.protocol !== (local.protocol ?? PROTOCOL_VERSION)) return 'protocol-mismatch';
   if (!local.packHash.startsWith(ticket.packHash)) return 'pack-mismatch';
   return null;
-}
-
-export function explainRefusal(refusal: TicketRefusal): string {
-  return refusal === 'protocol-mismatch'
-    ? 'That game is running a different version of Dohhh. One of you needs to update before you can play.'
-    : 'That game is using a different question pack, so you would be asked different questions. Match packs first.';
 }

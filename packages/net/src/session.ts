@@ -95,8 +95,7 @@ const BACKFILL_MAX_BYTES = 48_000;
  *
  * The session owns nothing about presentation and makes no rule decisions: it
  * moves events between peers and hands the reduced state to a listener. Every
- * rule lives in the engine, which is why the same class serves the PWA and the
- * React Native shell.
+ * rule lives in the engine.
  */
 export class GameSession {
   readonly log: EventLog;
@@ -107,12 +106,16 @@ export class GameSession {
    */
   private transport: Transport | null = null;
   private readonly listeners = new Set<SessionListener>();
-  private readonly pack: ContentPack;
-  private readonly packHash: string;
+  /** The pack this game is played with, which need not be the one for the app's current language. */
+  readonly pack: ContentPack;
+  readonly packHash: string;
   private readonly identity: Identity;
   private status: ConnectionStatus = 'connecting';
   private diverged = false;
-  private peerVersionMismatch = false;
+  /** Connected peers on another protocol version or pack. */
+  private readonly mismatchedPeers = new Set<string>();
+  /** Highest number of our own events any peer says it has. */
+  private ownEventsSeenByPeers = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
   private cachedState: GameState | null = null;
   private cachedAt = -1;
@@ -120,17 +123,9 @@ export class GameSession {
   private readonly roomId: string;
   private readonly joinCode: string;
   private hadPeer = false;
-  /**
-   * The most peers this session has ever had connected at once. Status alone
-   * ('connected'/'alone') is peer-count-blind above zero: in a 3-peer mesh,
-   * losing one of three peers still reports 'connected' (peerIds().length
-   * is 1, still > 0), so a status-only reconnect trigger never fires for a
-   * partial drop - it takes losing *every* peer to be noticed at all. This
-   * tracks "how many peers we should have" so a partial drop is detected
-   * directly instead of waiting for a full one.
-   */
-  private peakPeerCount = 0;
   private leaving = false;
+  /** Teardown of a transport being replaced; see `scheduleReconnect`. */
+  private closing: Promise<void> = Promise.resolve();
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempt = 0;
 
@@ -158,29 +153,22 @@ export class GameSession {
       // it as the channel password is free confidentiality.
       password: this.joinCode,
       handlers: {
-        onMessage: (payload) => this.receive(decodeMessage(payload)),
+        onMessage: (payload, peerId) => this.receive(decodeMessage(payload), peerId),
         onPeerJoin: (peerId) => {
           this.hadPeer = true;
-          const current = this.transport?.peerIds().length ?? 0;
-          this.peakPeerCount = Math.max(this.peakPeerCount, current);
-          // Only stand the backoff down once the mesh is actually back to
-          // its best-known size - a join that leaves it still short (one of
-          // two peers reconnecting in a 3-peer mesh) should not reset the
-          // clock on the peer that's still missing.
-          if (current >= this.peakPeerCount) this.cancelReconnect();
+          this.cancelReconnect();
           // Introduce ourselves immediately: the newcomer needs the backlog and
           // we may need theirs.
           this.post(this.have(), peerId);
           this.emit();
         },
-        onPeerLeave: () => {
+        // Losing some peers but not all needs nothing from us. The device that
+        // dropped finds itself alone and rejoins, and until then events still
+        // reach it through whoever it can see. Rebuilding here would disconnect
+        // the healthy peers too, and they would answer by doing the same.
+        onPeerLeave: (peerId) => {
+          this.mismatchedPeers.delete(peerId);
           this.emit();
-          const current = this.transport?.peerIds().length ?? 0;
-          // The status callback below only fires 'alone' once every peer is
-          // gone - a mesh that shrinks from three peers to two is still
-          // 'connected' by that measure, so a partial drop needs its own
-          // trigger rather than waiting on status to notice.
-          if (current < this.peakPeerCount) this.scheduleReconnect();
         },
         onStatus: (status, detail) => {
           this.status = status;
@@ -227,7 +215,9 @@ export class GameSession {
       // reconnect rather than a relabeled do-nothing.
       const dying = this.transport;
       this.transport = null;
-      void (dying?.leave() ?? Promise.resolve()).finally(() => {
+      this.mismatchedPeers.clear();
+      this.closing = Promise.resolve(dying?.leave()).catch(() => undefined);
+      void this.closing.then(() => {
         if (this.leaving) return;
         this.transport = this.openTransport();
       });
@@ -248,13 +238,24 @@ export class GameSession {
     return this.cachedState;
   }
 
+  /**
+   * True once this device may sign new events: the game itself has arrived, and
+   * so has everything we signed before. Signing earlier would reuse a sequence
+   * number, or sort before `game/created` and be rejected for good.
+   */
+  get readyToSign(): boolean {
+    return (
+      this.state !== null && (this.log.vector[this.identity.id] ?? 0) >= this.ownEventsSeenByPeers
+    );
+  }
+
   snapshot(): SessionSnapshot {
     return {
       state: this.state,
       status: this.status,
       peerCount: this.transport?.peerIds().length ?? 0,
       diverged: this.diverged,
-      peerVersionMismatch: this.peerVersionMismatch,
+      peerVersionMismatch: this.mismatchedPeers.size > 0,
       everConnected: this.hadPeer,
       logSize: this.log.size,
     };
@@ -291,7 +292,7 @@ export class GameSession {
     this.transport?.send(JSON.stringify(message), target);
   }
 
-  private receive(message: SyncMessage | null): void {
+  private receive(message: SyncMessage | null, from: string): void {
     // A peer in the same relay room but a different game is not an error worth
     // surfacing; it just is not ours. Neither is unparseable traffic: the room
     // id is public, so anything at all can turn up on the channel.
@@ -306,10 +307,15 @@ export class GameSession {
         // digest mismatch; refusing to sync with it here instead makes the
         // cause visible immediately.
         if (message.protocol !== PROTOCOL_VERSION || message.packHash !== this.packHash) {
-          this.peerVersionMismatch = true;
+          this.mismatchedPeers.add(from);
           this.emit();
           return;
         }
+        this.mismatchedPeers.delete(from);
+        this.ownEventsSeenByPeers = Math.max(
+          this.ownEventsSeenByPeers,
+          message.vector[this.identity.id] ?? 0,
+        );
         const missingForThem = this.log.eventsMissingFrom(message.vector);
         if (missingForThem.length > 0) this.sendEvents(missingForThem);
         const weMayBeBehind = this.isBehind(message.vector);
@@ -368,17 +374,14 @@ export class GameSession {
     for (const listener of this.listeners) listener(snapshot);
   }
 
-  get selfId(): string {
-    return this.identity.id;
-  }
-
-  leave(): void {
+  /** Resolves once the room is really gone; joining the same room sooner hands back the dying one. */
+  async leave(): Promise<void> {
     this.leaving = true;
     this.cancelReconnect();
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
-    void this.transport?.leave();
     this.listeners.clear();
+    await Promise.all([this.closing, this.transport?.leave()]).catch(() => undefined);
   }
 }
 
@@ -407,6 +410,8 @@ function decodeMessage(payload: string): SyncMessage | null {
     if (typeof parsed !== 'object' || parsed === null) return null;
     if (parsed.t !== 'have' && parsed.t !== 'want' && parsed.t !== 'events') return null;
     if (typeof parsed.gameId !== 'string') return null;
+    const { vector } = parsed as { vector?: unknown };
+    if (parsed.t !== 'events' && (typeof vector !== 'object' || vector === null)) return null;
     return parsed as SyncMessage;
   } catch {
     return null;

@@ -42,5 +42,21 @@
     "unavailable": "Camera niet beschikbaar.",
     "no_camera": "Dit apparaat heeft geen camera die de browser kan gebruiken.",
     "https_required": "Browsers staan cameratoegang alleen toe via HTTPS (of op localhost). Gebruik in plaats daarvan de code van vier woorden."
+  },
+  "errors": {
+    "log_full": "Dit spel is te groot geworden om nog iets toe te voegen.",
+    "not_accepted": "Dat is niet gelukt. Probeer het opnieuw.",
+    "not_caught_up": "Dat is niet gelukt - het spel is nog niet bijgewerkt.",
+    "pack_load": "Kon de vragen niet laden. Controleer of dit apparaat online is en probeer het opnieuw."
+  },
+  "update": {
+    "ready": "Er staat een nieuwe versie klaar. Laat iedereen updaten voordat jullie beginnen.",
+    "later": "Later",
+    "now": "Nu updaten"
+  },
+  "crash": {
+    "title": "Er ging iets mis",
+    "description": "Het spel liep vast op een fout.",
+    "reload": "Opnieuw laden"
   }
 }

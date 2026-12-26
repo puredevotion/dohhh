@@ -1,4 +1,4 @@
-import { finalStandings, streakHistogram, type GameState } from '@dohhh/engine';
+import { categoryName, scoreboard, streakHistogram, type GameState } from '@dohhh/engine';
 import { Button, Card, Chip } from '@heroui/react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -8,12 +8,14 @@ import { ActionBar, Notice, Screen } from '../ui/atoms.jsx';
 
 export function Results(): ReactNode {
   const { t } = useTranslation('results');
+  const { t: tc } = useTranslation('common');
+  const locale = useApp((s) => s.locale);
   const snapshot = useApp((s) => s.snapshot);
   const leave = useApp((s) => s.leave);
   const state = snapshot?.state ?? null;
   if (state === null) return null;
 
-  const standings = finalStandings(state);
+  const standings = scoreboard(state);
   const winner = standings.find((row) => row.team.id === state.winnerTeamId);
 
   return (
@@ -63,7 +65,8 @@ export function Results(): ReactNode {
             <div key={record.turnIndex} className="flex items-baseline justify-between gap-3">
               <span className="min-w-0 truncate text-muted">
                 {state.teams.find((t2) => t2.id === record.teamId)?.name ?? t('team_fallback')} -{' '}
-                {record.categoryId} <span className="text-muted">({record.difficulty})</span>
+                {record.categoryId === '' ? t('no_category') : categoryName(record.categoryId, locale)}{' '}
+                <span className="text-muted">({tc(`tiers.${record.difficulty}`)})</span>
               </span>
               <span
                 className={`font-mono tabular-nums ${

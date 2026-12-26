@@ -10,7 +10,6 @@
     "final_round": "Laatste ronde: iemand is over de streep, dus iedereen krijgt evenveel beurten.",
     "round": "Ronde {{round}}, eerst tot {{target}}"
   },
-  "dismiss": "Sluiten",
   "watching_notice": "Je kijkt nu even toe. Bij het volgende spel kun je bij een team.",
   "unexpected_peer_one": "{{deviceCount}} apparaten verbonden, maar slechts {{knownPlayers}} bekende speler. Misschien kijkt iemand mee die nooit is toegetreden - de joincode is het enige slot dat dit spel heeft.",
   "unexpected_peer_other": "{{deviceCount}} apparaten verbonden, maar slechts {{knownPlayers}} bekende spelers. Misschien kijkt iemand mee die nooit is toegetreden - de joincode is het enige slot dat dit spel heeft.",

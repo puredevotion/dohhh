@@ -11,13 +11,13 @@
   "name_label": "Naam van het spel",
   "target_card": {
     "title": "Streefscore",
-    "description": "46 is de standaard. Wie deze score als eerste haalt wint meteen - geen wachten tot de ronde klaar is, geen regel over gelijke beurten."
+    "description": "{{target}} is de standaard. Wie deze score als eerste haalt wint meteen, tenzij je hieronder de ronde laat afmaken."
   },
   "target_label": "Streefscore",
   "target_error": "Kies een getal tussen 5 en 1000.",
   "rules_card": {
     "title": "Huisregels",
-    "description": "Beide uit is het spel precies zoals bedoeld."
+    "description": "Alles uit is het spel precies zoals bedoeld."
   },
   "cap_streak": {
     "label": "Geef de beurt door na 3 op een rij",
@@ -28,5 +28,9 @@
     "description": "Aardiger, maar het maakt de professor-vraag een gratis gok, en dat is precies de spanning die dan verdwijnt."
   },
   "notice": "Je hebt minstens twee teams met elk een speler nodig voordat het spel kan beginnen. Twee mensen in één team is geen spel.",
-  "open_lobby": "Open de lobby"
+  "open_lobby": "Open de lobby",
+  "finish_round": {
+    "label": "Maak de ronde af",
+    "description": "Haalt een team de streefscore, dan krijgen de anderen nog hun beurt. Bij gelijkspel volgt sudden death."
+  }
 }

@@ -15,6 +15,7 @@ export function Join(): ReactNode {
   const route = useRoute();
   const joinByCode = useApp((s) => s.joinByCode);
   const joinByTicket = useApp((s) => s.joinByTicket);
+  const cancelJoin = useApp((s) => s.cancelJoin);
   const busy = useApp((s) => s.busy);
   const error = useApp((s) => s.error);
   const dismissError = useApp((s) => s.dismissError);
@@ -31,6 +32,10 @@ export function Join(): ReactNode {
     const ticket = parseScanned(ticketParam);
     if (ticket !== null) void joinByTicket(ticket);
   }, [ticketParam, identity, joinByTicket]);
+
+  // Leaving this screen gives up on the join, or a late answer would replace
+  // whatever game was started in the meantime.
+  useEffect(() => cancelJoin, [cancelJoin]);
 
   const code = words.map((w) => w.trim().toLowerCase()).join('-');
   const codeReady = isValidJoinCode(code);
@@ -70,7 +75,10 @@ export function Join(): ReactNode {
       {busy !== null && (
         <div className="flex items-center gap-3 rounded-xl border border-border/40 px-4 py-3">
           <Spinner size="sm" />
-          <span className="text-sm text-default-foreground">{busy}</span>
+          <span className="flex-1 text-sm text-default-foreground">{busy}</span>
+          <Button variant="ghost" size="sm" onPress={cancelJoin}>
+            {t('cancel')}
+          </Button>
         </div>
       )}
 

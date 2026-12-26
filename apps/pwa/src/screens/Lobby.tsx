@@ -1,10 +1,10 @@
 import { confusablePlayerPairs, isBanned, startCheck, teamOf } from '@dohhh/engine';
-import { ticketUrl } from '@dohhh/net';
+import { buildTicket, ticketUrl } from '@dohhh/net';
 import { Button, Card, Chip, Input } from '@heroui/react';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ticketFor, useApp } from '../lib/store.js';
+import { useApp } from '../lib/store.js';
 import {
   ActionBar,
   ConnectionPill,
@@ -13,6 +13,7 @@ import {
   Screen,
   StalledWarning,
 } from '../ui/atoms.jsx';
+import { ErrorNotice, SyncWarnings } from '../ui/notices.jsx';
 import { QrImage } from '../ui/qr.jsx';
 
 /** Above this many devices in one mesh, warn: it is O(n^2) and untested (R-19). */
@@ -23,7 +24,6 @@ export function Lobby(): ReactNode {
   const { t: tc } = useTranslation('common');
   const snapshot = useApp((s) => s.snapshot);
   const identity = useApp((s) => s.identity);
-  const locale = useApp((s) => s.locale);
   const addTeam = useApp((s) => s.addTeam);
   const sitWith = useApp((s) => s.sitWith);
   const leaveCurrentTeam = useApp((s) => s.leaveCurrentTeam);
@@ -31,14 +31,12 @@ export function Lobby(): ReactNode {
   const kickPlayer = useApp((s) => s.kickPlayer);
   const begin = useApp((s) => s.begin);
   const leave = useApp((s) => s.leave);
-  const error = useApp((s) => s.error);
-  const dismissError = useApp((s) => s.dismissError);
   const [teamName, setTeamName] = useState('');
 
   const state = snapshot?.state ?? null;
   if (state === null || identity === null || snapshot === null) {
     return (
-      <Screen title="Lobby">
+      <Screen title={t('title')}>
         <Notice>{t('waiting_for_game')}</Notice>
         <ActionBar>
           <Button variant="ghost" fullWidth onPress={leave}>
@@ -65,8 +63,7 @@ export function Lobby(): ReactNode {
   const myTeam = teamOf(state, identity.id);
   const gate = startCheck(state, identity.id);
   const isHost = state.hostId === identity.id;
-  const ticket = ticketFor({ gameId: state.gameId, joinCode: state.joinCode }, locale);
-  const packMatches = snapshot.state?.packHash === undefined || snapshot.state.packHash.startsWith(ticket.packHash);
+  const ticket = buildTicket(state);
   const deviceCount = snapshot.peerCount + 1;
 
   return (
@@ -85,7 +82,7 @@ export function Lobby(): ReactNode {
         />
       }
     >
-      {!packMatches && <Notice tone="danger">{t('pack_mismatch')}</Notice>}
+      <SyncWarnings />
 
       <StalledWarning
         status={snapshot.status}
@@ -93,20 +90,7 @@ export function Lobby(): ReactNode {
         everConnected={snapshot.everConnected}
       />
 
-      {error !== null && (
-        <Notice tone="danger">
-          <div className="flex items-center justify-between gap-3">
-            <span>{error}</span>
-            <Button variant="ghost" size="sm" onPress={dismissError}>
-              {t('dismiss')}
-            </Button>
-          </div>
-        </Notice>
-      )}
-
-      {snapshot.diverged && <Notice tone="warn">{t('diverged')}</Notice>}
-
-      {snapshot.peerVersionMismatch && <Notice tone="warn">{t('peer_version_mismatch')}</Notice>}
+      <ErrorNotice />
 
       {confusablePlayerPairs(state).map(({ a, b }) => (
         <Notice key={`${a}-${b}`} tone="warn">
@@ -288,8 +272,10 @@ export function Lobby(): ReactNode {
       <ActionBar>
         {isHost ? (
           <>
-            {!gate.ready && gate.reason !== null && (
-              <p className="text-center text-xs text-muted">{gate.reason}</p>
+            {gate.reason !== null && (
+              <p className="text-center text-xs text-muted">
+                {t(`start.blocked.${gate.reason}`, { needed: state.rules.minTeams, staffed: gate.staffed })}
+              </p>
             )}
             <Button variant="primary" size="lg" fullWidth isDisabled={!gate.ready} onPress={begin}>
               {t('start.start_game')}

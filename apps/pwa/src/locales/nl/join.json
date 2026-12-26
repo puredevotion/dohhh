@@ -9,5 +9,12 @@
   "word_label": "Woord {{position}} van de joincode",
   "word_placeholder": "woord",
   "join_this_game": "Doe mee met dit spel",
-  "enter_all_four_words": "Vul alle vier de woorden in"
+  "enter_all_four_words": "Vul alle vier de woorden in",
+  "looking": "Dat spel wordt gezocht...",
+  "cancel": "Annuleren",
+  "nobody_answered": "Geen spel gevonden met die code. Controleer de woorden, en of de host de lobby open heeft.",
+  "refusal": {
+    "protocol-mismatch": "Dat spel draait op een andere versie van Dohhh. Update beide apparaten voordat jullie gaan spelen.",
+    "pack-mismatch": "Dat spel gebruikt vragen die dit apparaat niet heeft. Update beide apparaten voordat jullie gaan spelen."
+  }
 }

@@ -7,18 +7,18 @@ import {
   DIFFICULTY_ORDER,
   DIFFICULTY_TIERS,
   expand,
+  PACK_HASHES,
   packHash,
   packStats,
   presentQuestion,
   questionById,
-  SEED_PACK,
-  SEED_PACK_HASH,
-  SEED_PACK_NL,
   selectQuestion,
   validatePack,
   type ContentPack,
   type Question,
 } from '../src/index.js';
+import { SEED_PACK } from '../src/content/pack-en.js';
+import { SEED_PACK_NL } from '../src/content/pack-nl.js';
 
 /**
  * Positional and quiz-meta giveaway language, one regex per locale. Both packs
@@ -167,19 +167,23 @@ describe('rotation', () => {
 });
 
 describe('pack hashing', () => {
+  it('matches the checked-in hashes; update content/hashes.ts when content changes', () => {
+    expect({ en: packHash(SEED_PACK), nl: packHash(SEED_PACK_NL) }).toEqual(PACK_HASHES);
+  });
+
   it('is stable and order independent', () => {
-    expect(packHash(SEED_PACK)).toBe(SEED_PACK_HASH);
+    expect(packHash(SEED_PACK)).toBe(PACK_HASHES.en);
     const reordered = { ...SEED_PACK, questions: [...SEED_PACK.questions].reverse() };
-    expect(packHash(reordered)).toBe(SEED_PACK_HASH);
+    expect(packHash(reordered)).toBe(PACK_HASHES.en);
   });
 
   it('ignores cosmetic metadata but not semantics', () => {
-    expect(packHash({ ...SEED_PACK, name: 'Renamed', version: '9.9.9' })).toBe(SEED_PACK_HASH);
+    expect(packHash({ ...SEED_PACK, name: 'Renamed', version: '9.9.9' })).toBe(PACK_HASHES.en);
 
     const first = SEED_PACK.questions[0] as Question;
     const edited: Question = { ...first, options: ['a', 'b', 'c', 'd'] };
     const changed = { ...SEED_PACK, questions: [edited, ...SEED_PACK.questions.slice(1)] };
-    expect(packHash(changed)).not.toBe(SEED_PACK_HASH);
+    expect(packHash(changed)).not.toBe(PACK_HASHES.en);
   });
 });
 
