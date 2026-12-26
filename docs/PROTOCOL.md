@@ -1,6 +1,6 @@
 # Protocol
 
-Wire version: **4** (`PROTOCOL_VERSION`). A mismatch is refused at join time.
+Wire version: **5** (`PROTOCOL_VERSION`). A mismatch is refused at join time.
 
 ## Event envelope
 
@@ -51,7 +51,7 @@ sorts identically, which is what lets the reducer be pure.
 
 | Type | Author must be | Payload |
 | --- | --- | --- |
-| `game/created` | first event only; author becomes host | `name`, `joinCode`, `salt`, `rules`, `packHash` |
+| `game/created` | first event only; author becomes host | `name`, `joinCode`, `salt`, `mode`, `rules`, `packHash` |
 | `player/joined` | self-attested | `username` |
 | `team/created` | a known player, lobby phase | `teamId`, `name` |
 | `team/joined` | a known player, lobby phase | `teamId` |
@@ -64,6 +64,16 @@ sorts identically, which is what lets the reducer be pure.
 | `turn/timeout` | any known player | `turnIndex` |
 | `room/locked` | the host | `locked` |
 | `player/kicked` | the host | `targetId` |
+| `quiz/set` | the quiz master, no question open | `setHash`, `name` |
+| `quiz/asked` | the quiz master, no question open | `index`, `questionId`, `category`, `difficulty`, `nonce`, `deciding` |
+| `quiz/opened` | the quiz master | `index` |
+| `quiz/answered` | a member of a team that may answer, while open | `index`, `chosenIndex` |
+| `quiz/closed` | the quiz master | `index`, `answers` per team, which is what counts |
+| `quiz/revealed` | the quiz master | `index`, `correctIndex` |
+| `quiz/master` | the quiz master between questions, the host, or a player appointing themselves | `targetId`, `seen` |
+| `quiz/finished` | the quiz master, no question open | none |
+
+`quiz/*` is refused in a normal game and `turn/*` in a pub quiz.
 
 An event that fails its authority check lands in `state.rejected` with a reason
 and is not applied. Duplicates for a turn already resolved are refused by the
@@ -82,9 +92,12 @@ part that is achievable and cheap.
 
 ```ts
 type SyncMessage =
-  | { t: 'have';   gameId: string; vector: VersionVector; digest: string; protocol: number; packHash: string }
+  | { t: 'have';   gameId: string; vector: VersionVector; digest: string; protocol: number; packHash: string;
+                 player: string; sets: string[]; sees: string[] }
   | { t: 'want';   gameId: string; vector: VersionVector }
   | { t: 'events'; gameId: string; events: SignedEvent[] }
+  | { t: 'set-want'; gameId: string; hash: string }
+  | { t: 'set-part'; gameId: string; hash: string; index: number; total: number; data: string }
 ```
 
 Payloads are JSON strings on one trystero action (`dh`). Messages for another

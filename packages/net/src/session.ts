@@ -46,6 +46,8 @@ export type SyncMessage =
       readonly player: PlayerId;
       /** Hashes of the question sets this phone holds. */
       readonly sets: readonly string[];
+      /** Players this phone is directly connected to. Not every pair of phones manages that. */
+      readonly sees: readonly PlayerId[];
     }
   /** "Send me what I am missing." */
   | { readonly t: 'want'; readonly gameId: GameId; readonly vector: VersionVector }
@@ -57,6 +59,7 @@ export type SyncMessage =
 export interface PeerInfo {
   readonly player: PlayerId;
   readonly sets: readonly string[];
+  readonly sees: readonly PlayerId[];
 }
 
 export interface SessionSnapshot {
@@ -316,6 +319,7 @@ export class GameSession {
       packHash: this.packHash,
       player: this.identity.id,
       sets: [...this.sets.keys()],
+      sees: [...this.peers.values()].map((peer) => peer.player),
     };
   }
 
@@ -392,7 +396,7 @@ export class GameSession {
           return;
         }
         this.mismatchedPeers.delete(from);
-        this.peers.set(from, { player: message.player, sets: message.sets });
+        this.peers.set(from, { player: message.player, sets: message.sets, sees: message.sees });
         if (this.wanted !== null && this.wanted.from === null) this.askForSet();
         this.ownEventsSeenByPeers = Math.max(
           this.ownEventsSeenByPeers,
@@ -502,15 +506,18 @@ function decodeMessage(payload: string): SyncMessage | null {
     if (typeof parsed.gameId !== 'string') return null;
     if (isSetMessage(parsed)) return parsed as SyncMessage;
     if (parsed.t !== 'have' && parsed.t !== 'want' && parsed.t !== 'events') return null;
-    const { vector, player, sets } = parsed as { vector?: unknown; player?: unknown; sets?: unknown };
+    const { vector, player, sets, sees } = parsed as Record<string, unknown>;
+    const strings = (value: unknown): string[] =>
+      Array.isArray(value) ? value.filter((item) => typeof item === 'string') : [];
     if (parsed.t !== 'events' && (typeof vector !== 'object' || vector === null)) return null;
-    // Builds before protocol 5 send neither field. Fill them in, so such a peer
+    // Builds before protocol 5 do not send the last three. Fill them in, so such a peer
     // still reaches the version check and is reported.
     if (parsed.t === 'have') {
       return {
         ...parsed,
         player: typeof player === 'string' ? player : '',
-        sets: Array.isArray(sets) ? sets.filter((hash) => typeof hash === 'string') : [],
+        sets: strings(sets),
+        sees: strings(sees),
       } as SyncMessage;
     }
     return parsed as SyncMessage;

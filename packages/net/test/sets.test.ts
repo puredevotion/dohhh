@@ -100,6 +100,22 @@ describe('fetching a set during a quiz', () => {
   });
 });
 
+it('tells phones who the others can see', async () => {
+  const [a, b, c] = ['A', 'B', 'C'].map((name) => createIdentity(name));
+  const game = createGame({ identity: a!, name: 'Q', packHash: 'x', mode: 'quiz', makeLog: (id) => new EventLog(id) });
+  const [first, second, third] = [a!, b!, c!].map(
+    (identity) => new GameSession({ ...game, identity, pack: SEED_PACK, gossipIntervalMs: 0, makeTransport: mesh.transportFactory }),
+  );
+  // Each says hello in turn: with the timer off, that is what makes a phone known.
+  second!.addSet(set);
+  mesh.settle();
+  first!.addSet(set);
+  mesh.settle();
+  const seenBy = third!.snapshot().peers.find((peer) => peer.player === a!.id)?.sees;
+  expect(seenBy).toContain(b!.id);
+  await third!.leave();
+});
+
 describe('sharing a set outside a quiz', () => {
   const settle = async () => {
     for (let i = 0; i < 5; i += 1) {

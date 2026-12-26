@@ -160,6 +160,19 @@ Scores can go negative, and a correct answer returns the turn with no limit -
 both spec-faithful, both dangerous, both switchable when hosting. The
 reasoning for each is in the review.
 
+## Pub quiz and your own questions
+
+Choose **Pub quiz** when hosting. One player is quiz master: they pick a question,
+read it out, close the answers and reveal the right one. Every team answers on its
+own phone, there are no timers, and the four levels score as in the normal game.
+The role can move to anyone between questions.
+
+**Question sets** on the home screen is where you write your own, for use in a pub
+quiz. Sets stay on your phone. Share one with a QR code or four words, or export it
+to a file, which is also the only backup. During a quiz every phone fetches the set
+by itself. See the
+[design](docs/superpowers/specs/2026-12-26-pub-quiz-design.md) for the rules.
+
 ## What "no central server" means here
 
 No game server, no accounts, no matchmaking, no telemetry, and no copy of a

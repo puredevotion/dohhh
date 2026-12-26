@@ -49,7 +49,10 @@ export function Quiz(): ReactNode {
 
   const isMaster = quiz.masterId === identity.id;
   const masterName = state.players[quiz.masterId]?.username ?? t('someone');
-  const masterHere = isMaster || snapshot.peers.some((peer) => peer.player === quiz.masterId);
+  // Someone else being in touch with them is enough: events travel through that phone.
+  const masterHere =
+    isMaster ||
+    snapshot.peers.some((peer) => peer.player === quiz.masterId || peer.sees.includes(quiz.masterId));
 
   return (
     <Screen

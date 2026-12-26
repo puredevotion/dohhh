@@ -1,6 +1,6 @@
 # Pub quiz and creator mode: design
 
-Status: **draft, waiting for approval.** Nothing here is built.
+Status: **built.** Approved on 2026-12-26.
 
 ## Goal
 
@@ -40,14 +40,15 @@ empty: it keeps its score and neither gains nor loses points. "Never go below ze
 target score, streak cap and "Finish the round" are not.
 
 **Tie for first:** Finish offers a deciding question that only the tied teams
-answer, repeated until someone leads. The quiz master may also accept a shared win.
+answer, repeated until someone leads. From then on no other team can win. The quiz master may also accept a shared win.
 
 **Latecomers** can join a team or start a new one on 0 points, between questions.
 The current game does not allow this after the start (`allowLateJoin` is off).
 
 ## Quiz master role
 
-- Changes only when no question is open.
+- Changes only when no question is open. A takeover, or the host stepping in, drops
+  the open question without points.
 - The current quiz master or the host can appoint anyone. A "give back" button
   offers the previous quiz master.
 - The new quiz master leaves their team; the old one returns to the team they
@@ -93,7 +94,9 @@ The current game does not allow this after the start (`allowLateJoin` is off).
 
   | Event | Carries |
   |---|---|
-  | `quiz/asked` | question number, set hash, question id, level, category, nonce, tied teams if deciding |
+  | `quiz/set` | set hash, name |
+  | `quiz/asked` | question number, question id, level, category, nonce, whether it decides a tie |
+  | `quiz/opened` | question number |
   | `quiz/answered` (team member) | question number, option |
   | `quiz/closed` | question number, each team's final answer |
   | `quiz/revealed` | question number, correct option |
@@ -110,6 +113,8 @@ The current game does not allow this after the start (`allowLateJoin` is off).
   explanations and category names, which matter here.
 
 **Net**
+- Phones report who is on them, which sets they hold and who they are connected to.
+  That tells the app who is still downloading and whether the quiz master is gone.
 - Two new messages: ask for a set by hash, and send it in parts of at most 48 KB
   (the existing limit). Any phone that has the set can send it.
 - Received sets and imported files go through one validator: hash, types, limits.

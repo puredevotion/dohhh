@@ -36,7 +36,7 @@ export function QuestionCard({
         </Card.Description>
         {current.onlyTeams !== null && <Card.Description>{t('deciding')}</Card.Description>}
         {!hidden && (
-          <Card.Title className="text-lg leading-snug">
+          <Card.Title className="mt-2 text-lg leading-snug">
             {question === undefined ? t('question_missing') : <FormulaText text={question.prompt} />}
           </Card.Title>
         )}
