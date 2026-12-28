@@ -1,6 +1,6 @@
 # Protocol
 
-Wire version: **5** (`PROTOCOL_VERSION`). A mismatch is refused at join time.
+Wire version: **6** (`PROTOCOL_VERSION`). A mismatch is refused at join time.
 
 ## Event envelope
 
@@ -54,14 +54,15 @@ sorts identically, which is what lets the reducer be pure.
 | `game/created` | first event only; author becomes host | `name`, `joinCode`, `salt`, `mode`, `rules`, `packHash` |
 | `player/joined` | self-attested | `username` |
 | `team/created` | a known player, lobby phase | `teamId`, `name` |
-| `team/joined` | a known player, lobby phase | `teamId` |
+| `team/joined` | a known player, lobby phase; during a game only somebody without a team, into a team that is playing | `teamId` |
 | `team/left` | a known player, lobby phase | `teamId` |
 | `game/started` | the host | - |
-| `turn/drawn` | a known player **not** on the acting team | `turnIndex`, `nonce` |
-| `turn/category` | a known player **not** on the acting team | `turnIndex`, `categoryId` |
+| `turn/drawn` | a player on another team than the acting one | `turnIndex`, `nonce` |
+| `turn/category` | this turn's picker, see below | `turnIndex`, `categoryId` |
 | `turn/difficulty` | a member of the acting team | `turnIndex`, `difficulty` |
 | `turn/answered` | a member of the acting team | `turnIndex`, `chosenIndex` |
-| `turn/timeout` | any known player | `turnIndex` |
+| `turn/timeout` | any known player | `turnIndex`, `phase` |
+| `game/rematch` | the host or a player, once the game is finished | `gameId`, `joinCode` of the next game |
 | `room/locked` | the host | `locked` |
 | `player/kicked` | the host | `targetId` |
 | `quiz/set` | the quiz master, no question open | `setHash`, `name` |
@@ -78,6 +79,21 @@ sorts identically, which is what lets the reducer be pure.
 An event that fails its authority check lands in `state.rejected` with a reason
 and is not applied. Duplicates for a turn already resolved are refused by the
 `turnIndex` check, so a peer that fires late costs nothing.
+
+### Who picks the category
+
+One player per turn, `active.pickerId`: of everybody on another team than the
+acting one, whoever picked longest ago. Players who have not picked yet go first,
+one team after the other from the acting team onwards. It follows from the log,
+so every phone names the same person.
+
+### What a timeout does
+
+`phase` is what the sender saw run out: `category`, `difficulty` or `answer`. If
+the turn has moved on since, the event is refused, so a late one never costs a
+team points for a phase that had only just begun. In the `category` phase the
+game takes one of the three, derived from the nonce, and nobody loses points. In
+the other two it is a wrong answer.
 
 ### Why the acting team cannot draw its own question
 

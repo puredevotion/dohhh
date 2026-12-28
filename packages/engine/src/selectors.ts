@@ -2,8 +2,8 @@ import { usernamesConfusable } from './identity.js';
 import type { PresentedQuestion } from './pack.js';
 import { presentQuestion, questionById } from './pack.js';
 import type { GameState } from './reducer.js';
-import { currentTeamId } from './reducer.js';
-import type { ContentPack, PlayerId, Team, TeamId } from './types.js';
+import { currentTeamId, mayDeal, mayPickCategory, turnPhaseOf } from './reducer.js';
+import type { ContentPack, PlayerId, Team, TeamId, TurnPhase } from './types.js';
 
 /**
  * Read-only views over {@link GameState}. Kept here rather than in a component
@@ -41,19 +41,22 @@ export interface ConfusablePair {
 
 /**
  * Every pair of currently-known players whose names would look the same at
- * a glance ("who actually said that" - see {@link usernamesConfusable}).
+ * a glance ("who actually said that" - see {@link usernamesConfusable}), or
+ * are the same, which is usually one person who came back as a new player.
  * Usernames are decoration, not identity (R-17), so this is advisory only:
  * nothing here blocks anything, it just gives a host something to react to
  * that a byte-for-byte string comparison would silently miss.
  */
 export function confusablePlayerPairs(state: GameState): ConfusablePair[] {
-  const ids = Object.keys(state.players);
+  const ids = Object.keys(state.players).filter((id) => !isBanned(state, id));
   const pairs: ConfusablePair[] = [];
   for (let i = 0; i < ids.length; i += 1) {
     for (let j = i + 1; j < ids.length; j += 1) {
       const a = ids[i] as PlayerId;
       const b = ids[j] as PlayerId;
-      if (usernamesConfusable(state.players[a]?.username ?? '', state.players[b]?.username ?? '')) {
+      const nameA = state.players[a]?.username ?? '';
+      const nameB = state.players[b]?.username ?? '';
+      if (nameA === nameB || usernamesConfusable(nameA, nameB)) {
         pairs.push({ a, b });
       }
     }
@@ -63,26 +66,37 @@ export function confusablePlayerPairs(state: GameState): ConfusablePair[] {
 
 /**
  * True when this device may deal the next question: the turn is undrawn and the
- * player is not on the acting team (R-10). Any qualifying peer may draw, so a
- * missing opponent cannot stall the round.
+ * player is on another team (R-10). Any of them may deal, so a missing opponent
+ * cannot stall the round; who picks the category does not depend on who deals.
  */
 export function canDraw(state: GameState, playerId: PlayerId): boolean {
-  if (state.phase !== 'playing' || state.active !== null) return false;
-  if (state.players[playerId] === undefined) return false;
-  return !isActingPlayer(state, playerId);
+  return state.phase === 'playing' && state.active === null && mayDeal(state, playerId);
 }
 
 /**
- * True when this device may pick one of the dealt category options: the
- * category is undrawn and the player is not on the acting team, mirroring
- * canDraw (R-10) - the side answering never picks its own category.
+ * True when this device may pick one of the dealt category options: only the
+ * turn's designated picker, who is never on the acting team (R-10).
  */
 export function canChooseCategory(state: GameState, playerId: PlayerId): boolean {
   const active = state.active;
-  if (state.phase !== 'playing' || active === null) return false;
-  if (active.categoryId !== null) return false;
-  if (state.players[playerId] === undefined) return false;
-  return !isActingPlayer(state, playerId);
+  if (state.phase !== 'playing' || active === null || active.categoryId !== null) return false;
+  return mayPickCategory(state, active, playerId);
+}
+
+/** What the live turn is waiting for, or null between turns. */
+export function turnPhase(state: GameState): TurnPhase | null {
+  return state.phase === 'playing' && state.active !== null ? turnPhaseOf(state.active) : null;
+}
+
+/** True when this player may still join one of the teams in a running game. */
+export function canJoinLate(state: GameState, playerId: PlayerId): boolean {
+  return (
+    state.phase === 'playing' &&
+    state.quiz === null &&
+    state.rules.allowLateJoin &&
+    state.players[playerId] !== undefined &&
+    teamOf(state, playerId) === undefined
+  );
 }
 
 export function canChooseDifficulty(state: GameState, playerId: PlayerId): boolean {

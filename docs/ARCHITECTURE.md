@@ -62,6 +62,7 @@ Authority is derived from state, never elected and never voted on:
 - **acting team** - picks a difficulty and answers;
 - **drawer** - any peer *not* on the acting team publishes the turn nonce. First
   valid one in total order wins;
+- **picker** - one player off the acting team, in rotation, picks the category;
 - **anyone** - may propose a timeout.
 
 Events failing their check are recorded in `state.rejected` and dropped. Nothing

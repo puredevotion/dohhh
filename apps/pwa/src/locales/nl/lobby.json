@@ -1,5 +1,4 @@
 {
-  "waiting_for_game": "Wachten tot het spel binnenkomt vanaf de andere apparaten. Gebeurt er niets, dan klopt de code misschien niet of zit je op een ander netwerk.",
   "removed": "De host heeft je uit dit spel verwijderd. Je kunt nog wel een nieuw spel starten of een ander spel joinen.",
   "hosting_you": "Jij bent host",
   "hosting_other": "Gehost door {{name}}",
@@ -7,24 +6,29 @@
   "dismiss": "Sluiten",
   "diverged": "Dit apparaat heeft een ander beeld dan een ander apparaat van wat er in dit spel is gebeurd. Dat zou niet moeten kunnen; start het spel opnieuw in plaats van door te spelen.",
   "peer_version_mismatch": "Een ander apparaat in deze ruimte draait een andere versie van Dohhh of een ander vragenpakket. Het is genegeerd om geen mismatch-risico te lopen - update alle apparaten naar dezelfde versie.",
-  "confusable_names": "{{a}} en {{b}} hebben namen die op het eerste gezicht identiek lijken - de moeite van het checken waard wie wie is voordat het spel begint.",
+  "confusable_names": "{{a}} en {{b}}: deze namen lijken hetzelfde. Is het iemand die opnieuw is binnengekomen, dan kan de host de oude verwijderen.",
   "someone": "Iemand",
   "mesh_warning": "{{count}} apparaten verbonden. Elk apparaat verbindt met elk ander apparaat, dus dit is getest tot ongeveer acht. Reken op vertraging.",
   "invite": {
     "title": "Uitnodigen",
-    "description": "Laat ze hier de camera op richten, of lees de woorden voor."
+    "description": "Laat ze hier de camera op richten, of lees de woorden voor.",
+    "show": "Anderen uitnodigen",
+    "hide": "Verbergen"
   },
   "teams": {
     "title": "Teams",
-    "description": "Elk aantal per team. Doe mee met een team, of wissel - meedoen met een ander team haalt je van het vorige af.",
+    "description": "Zoveel spelers per team als je wilt. Wisselen kan tot het spel begint.",
     "none_yet": "Nog geen teams. Maak het eerste.",
     "you": "Jij",
     "leave": "Verlaten",
-    "join": "Meedoen",
+    "join": "Kies",
     "empty": "leeg",
     "name_placeholder": "Teamnaam",
     "name_label": "Naam nieuw team",
-    "add": "Toevoegen"
+    "add": "Maak",
+    "title_choose": "Kies je team",
+    "new": "Nog een team",
+    "new_and_join": "Of maak een nieuw team. Je zit er meteen in."
   },
   "spectators": {
     "title": "Nog niet in een team"
@@ -51,15 +55,15 @@
     "open_chip": "Open"
   },
   "start": {
-    "pick_team": "Kies een team en wacht dan op de host.",
-    "ready_waiting": "Klaar. Wachten tot de host start.",
+    "pick_team": "Kies hierboven een team.",
+    "ready_waiting": "Je zit in {{team}}. {{host}} start het spel.",
     "start_game": "Start het spel",
-    "leave_game": "Spel verlaten",
     "blocked": {
       "started": "Het spel is al begonnen.",
       "not-host": "Alleen de host kan het spel starten.",
       "needs-teams": "Er zijn {{needed}} teams met elk minstens één speler nodig - nu {{staffed}}."
-    }
+    },
+    "master_waiting": "Jij bent de quizmaster. {{host}} start het spel."
   },
   "kick": {
     "kick": "Verwijderen",
@@ -71,5 +75,14 @@
     "description": "Stelt de vragen en zit niet in een team.",
     "take": "Rol overnemen",
     "appoint": "Maak quizmaster"
+  },
+  "you_are_in": "Je bent binnen, {{name}}.",
+  "closed": "De host heeft de ruimte gesloten. Vraag of die weer open kan; je komt dan vanzelf binnen.",
+  "host_away": "{{name}} is nu niet verbonden. Alleen de host kan het spel starten.",
+  "leave": {
+    "leave": "Spel verlaten",
+    "question": "Spel verlaten? Je kunt terugkomen via het startscherm.",
+    "stay": "Blijven",
+    "confirm": "Verlaten"
   }
 }

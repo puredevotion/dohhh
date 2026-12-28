@@ -137,6 +137,10 @@ waits indefinitely. This is a *liveness* bug, not a UX nicety.
 > may propose the timeout event; the reducer accepts the first valid one, so the
 > game advances even if the stalled device never comes back.
 
+> **REVISED (protocol 6):** the event names the phase that ran out and is refused
+> when the turn has moved on. Out of time while *an opponent* picks the category
+> is not the acting team's fault: the game picks, without a penalty.
+
 ### R-6 — "Randomly sampled" produces streaks that read as broken 🟡 fixed
 
 Independent uniform draws from 12 categories give the same category twice in a
@@ -186,6 +190,11 @@ to be told no.
 > **RULING:** `allowLateJoin: false`. Late arrivals join as spectators — they
 > replay the log and watch — and are eligible for the next game. Honest and
 > deterministic.
+
+> **REVISED (protocol 6):** `allowLateJoin: true`. Somebody without a team can
+> join one that is already playing. The turn order is one of teams, so it does not
+> change, and the event has one place in the log on every peer. New teams, and
+> switching teams, still wait for the next game.
 
 ### R-18 — "Incredibly hard" questions get *disputed*, and disputes need somewhere to go 🟠 partially fixed
 
@@ -251,6 +260,10 @@ modified client wins every `professor` bet.
 > against a modified client is impossible in this topology and we say so; this
 > raises the cost from trivial to needing a colluding opponent.
 
+> **REVISED (protocol 6):** the drawer still is anyone on another team, but one
+> player per turn picks the category, in rotation. "Whoever taps first" meant
+> that nobody at the table knew whose move it was.
+
 ### R-11 — Divergent content packs desync the game on turn nine 🟡 fixed
 
 Two devices on different app versions derive different questions from the same
@@ -259,6 +272,10 @@ nonce and each believes the other is cheating.
 > **RULING:** join tickets carry the content-pack hash and the protocol version.
 > Mismatch is refused **at the door** with a readable message, not discovered
 > mid-game.
+
+> **ADDED:** the Dutch and English packs have the same ids, answers and option
+> order, and a test keeps it that way. That makes the language a matter of
+> display: the game runs on one pack, and each phone can show the other.
 
 ### R-8 — Four-word codes on public relays are squattable 🟡 fixed
 

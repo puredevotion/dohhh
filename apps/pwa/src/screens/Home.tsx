@@ -4,76 +4,56 @@ import {
   DIFFICULTY_TIERS,
   shortenId,
   type Difficulty,
-  type Locale,
 } from '@dohhh/engine';
 import { Button, Card, Input, Typography } from '@heroui/react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { navigate } from '../lib/router.js';
-import { buildVersionLabel, useApp } from '../lib/store.js';
+import { buildVersionLabel, savedGame, useApp } from '../lib/store.js';
 import { useSWUpdate } from '../lib/swUpdate.js';
 import { Screen } from '../ui/atoms.jsx';
+import { LanguageButtons } from '../ui/language.jsx';
 
 export function Home(): ReactNode {
   const { t } = useTranslation('home');
-  const { t: tc } = useTranslation('common');
   const identity = useApp((s) => s.identity);
   const rename = useApp((s) => s.rename);
   const deviceLabel = useApp((s) => s.deviceLabel);
   const renameDevice = useApp((s) => s.renameDevice);
   const resume = useApp((s) => s.resume);
-  const locale = useApp((s) => s.locale);
-  const setLocale = useApp((s) => s.setLocale);
   const checkForUpdate = useSWUpdate((s) => s.checkNow);
   const checkingForUpdate = useSWUpdate((s) => s.checking);
-  const [resumable, setResumable] = useState(false);
+  const [saved] = useState(savedGame);
+  const session = useApp((s) => s.session);
+  const back = (): void => {
+    if (session !== null) navigate('/lobby');
+    else void resume().then((ok) => ok && navigate('/lobby'));
+  };
+  // The game someone just stepped out of is what they are most likely here for.
+  const playing = session !== null || saved === 'recent';
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState('');
   const [editingDevice, setEditingDevice] = useState(false);
   const [draftDevice, setDraftDevice] = useState('');
-
-  useEffect(() => {
-    // Probe once, without joining: a stale "continue" button that does nothing
-    // is worse than no button.
-    let live = true;
-    void (async () => {
-      const ok = await resumeProbe();
-      if (live) setResumable(ok);
-    })();
-    return () => {
-      live = false;
-    };
-  }, []);
 
   if (identity === null) return null;
 
   return (
     <Screen>
       <div className="flex flex-1 flex-col justify-center gap-6 py-8">
-        <div className="flex justify-center gap-2" role="group" aria-label={tc('language.label')}>
-          {(['en', 'nl'] as const satisfies readonly Locale[]).map((option) => (
-            <Button
-              key={option}
-              variant={locale === option ? 'primary' : 'ghost'}
-              size="sm"
-              onPress={() => setLocale(option)}
-            >
-              {tc(`language.${option}`)}
-            </Button>
-          ))}
-        </div>
+        <LanguageButtons />
 
         <div>
           <Typography.Paragraph className="text-sm text-muted">
-            {t('signed_in_as')}
+            {t('playing_as')}
           </Typography.Paragraph>
           {editingName ? (
             <div className="flex items-center gap-2">
               <Input
                 value={draftName}
                 onChange={(event) => setDraftName(event.target.value)}
-                aria-label={t('signed_in_as')}
+                aria-label={t('playing_as')}
                 autoComplete="nickname"
                 maxLength={24}
                 autoFocus
@@ -106,8 +86,56 @@ export function Home(): ReactNode {
               <span className="text-xs text-muted underline">{t('edit')}</span>
             </button>
           )}
+        </div>
+
+        <div className="flex flex-col gap-3">
+          {playing && (
+            <Button variant="primary" size="lg" fullWidth onPress={back}>
+              {t('back_to_game')}
+            </Button>
+          )}
+          <Button
+            variant={playing ? 'secondary' : 'primary'}
+            size="lg"
+            fullWidth
+            onPress={() => navigate('/create')}
+          >
+            {t('host_game')}
+          </Button>
+          <Button variant="secondary" size="lg" fullWidth onPress={() => navigate('/join')}>
+            {t('join_game')}
+          </Button>
+          <Button variant="ghost" size="lg" fullWidth onPress={() => navigate('/solo')}>
+            {t('play_solo')}
+          </Button>
+          <Button variant="ghost" size="lg" fullWidth onPress={() => navigate('/sets')}>
+            {t('question_sets')}
+          </Button>
+          {!playing && saved === 'old' && (
+            <Button variant="ghost" fullWidth onPress={back}>
+              {t('rejoin_last_game')}
+            </Button>
+          )}
+        </div>
+
+        <Card variant="secondary">
+          <Card.Header>
+            <Card.Title className="text-base">{t('betting_title')}</Card.Title>
+            <Card.Description>{t('betting_description')}</Card.Description>
+          </Card.Header>
+          <Card.Content className="flex flex-col gap-3 text-sm text-default-foreground">
+            {DIFFICULTY_ORDER.map((difficulty) => (
+              <Row key={difficulty} tier={difficulty} tierInfo={DIFFICULTY_TIERS[difficulty]} />
+            ))}
+            <p className="mt-1 text-xs text-muted">
+              {t('betting_rules', { target: DEFAULT_RULES.targetScore })}
+            </p>
+          </Card.Content>
+        </Card>
+
+        <div className="flex flex-col gap-1">
           {editingDevice ? (
-            <div className="mt-1 flex items-center gap-2">
+            <div className="flex items-center gap-2">
               <Input
                 value={draftDevice}
                 onChange={(event) => setDraftDevice(event.target.value)}
@@ -131,7 +159,7 @@ export function Home(): ReactNode {
           ) : (
             <button
               type="button"
-              className="mt-1 flex items-center gap-2 text-left"
+              className="flex items-center gap-2 text-left"
               onClick={() => {
                 setDraftDevice(deviceLabel ?? '');
                 setEditingDevice(true);
@@ -143,7 +171,7 @@ export function Home(): ReactNode {
               <span className="text-xs text-muted underline">{t('rename')}</span>
             </button>
           )}
-          <div className="mt-1 flex items-center gap-2">
+          <div className="flex items-center gap-2">
             <p className="font-mono text-xs text-muted">
               {t('pack_version', { time: buildVersionLabel() })}
             </p>
@@ -157,49 +185,6 @@ export function Home(): ReactNode {
             </button>
           </div>
         </div>
-
-        <div className="flex flex-col gap-3">
-          <Button variant="primary" size="lg" fullWidth onPress={() => navigate('/create')}>
-            {t('host_game')}
-          </Button>
-          <Button variant="secondary" size="lg" fullWidth onPress={() => navigate('/join')}>
-            {t('join_game')}
-          </Button>
-          <Button variant="ghost" size="lg" fullWidth onPress={() => navigate('/solo')}>
-            {t('play_solo')}
-          </Button>
-          <Button variant="ghost" size="lg" fullWidth onPress={() => navigate('/sets')}>
-            {t('question_sets')}
-          </Button>
-          {resumable && (
-            <Button
-              variant="ghost"
-              fullWidth
-              onPress={() => {
-                void resume().then((ok) => {
-                  if (ok) navigate('/lobby');
-                });
-              }}
-            >
-              {t('rejoin_last_game')}
-            </Button>
-          )}
-        </div>
-
-        <Card variant="secondary">
-          <Card.Header>
-            <Card.Title className="text-base">{t('betting_title')}</Card.Title>
-            <Card.Description>{t('betting_description')}</Card.Description>
-          </Card.Header>
-          <Card.Content className="flex flex-col gap-3 text-sm text-default-foreground">
-            {DIFFICULTY_ORDER.map((difficulty) => (
-              <Row key={difficulty} tier={difficulty} tierInfo={DIFFICULTY_TIERS[difficulty]} />
-            ))}
-            <p className="mt-1 text-xs text-muted">
-              {t('betting_rules', { target: DEFAULT_RULES.targetScore })}
-            </p>
-          </Card.Content>
-        </Card>
       </div>
     </Screen>
   );
@@ -234,27 +219,4 @@ function Row({
       )}
     </div>
   );
-}
-
-/**
- * Reads the saved-game marker without connecting. `resume()` itself joins a
- * mesh, which is not something a screen should do just to decide whether to
- * render a button.
- *
- * Deliberately does not also require a cached per-game event log: that cache
- * only gets written once a connection has actually backfilled real state,
- * which a joiner (unlike a host, whose own log is populated locally from the
- * moment they create the game) may never have reached if the connection
- * dropped early. `resume()` reconnects over the mesh regardless, so the
- * marker alone is enough to justify offering the button.
- */
-async function resumeProbe(): Promise<boolean> {
-  try {
-    const raw = globalThis.localStorage?.getItem('dohhh.lastGame.v1');
-    if (raw == null) return false;
-    const parsed = JSON.parse(raw) as { gameId?: string };
-    return typeof parsed.gameId === 'string';
-  } catch {
-    return false;
-  }
 }

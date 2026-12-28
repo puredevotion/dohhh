@@ -1,7 +1,13 @@
-import { categoryName, type ContentPack, type Locale, type Question } from '@dohhh/engine';
-import { useEffect, useMemo, useState } from 'react';
+import {
+  CATEGORY_IDS,
+  categoryName,
+  type Locale,
+  type Question,
+  type QuizQuestion,
+} from '@dohhh/engine';
+import { useMemo } from 'react';
 
-import { loadPack, localeForHash } from './packs.js';
+import { localeForHash, usePack } from './packs.js';
 import { useApp } from './store.js';
 
 /** Where a pub quiz takes its questions from: a built-in pack or somebody's own set. */
@@ -10,30 +16,30 @@ export interface QuizSource {
   readonly questions: readonly Question[];
 }
 
-/** The quiz's current question set, or undefined while it is still on its way. */
+/**
+ * The quiz's current question set, or undefined while it is still on its way.
+ * The built-in questions come in this player's language, somebody's own set only
+ * in the language it was written in.
+ */
 export function useQuizSource(hash: string): QuizSource | undefined {
-  const locale = localeForHash(hash);
+  const builtIn = localeForHash(hash) !== undefined;
+  const locale = useApp((s) => s.locale);
   const custom = useApp((s) => (s.snapshot === null ? undefined : s.session?.getSet(hash)));
-  const [pack, setPack] = useState<{ locale: Locale; pack: ContentPack } | null>(null);
-
-  useEffect(() => {
-    if (locale === undefined) return;
-    let live = true;
-    loadPack(locale).then(
-      (loaded) => live && setPack({ locale, pack: loaded }),
-      () => undefined,
-    );
-    return () => {
-      live = false;
-    };
-  }, [locale]);
+  const pack = usePack(builtIn ? locale : undefined);
 
   return useMemo(() => {
-    if (locale === undefined) return custom;
-    if (pack?.locale !== locale) return undefined;
+    if (!builtIn) return custom;
+    if (pack === undefined) return undefined;
     return {
-      categories: pack.pack.categories.map(({ id }) => ({ id, name: categoryName(id, locale) })),
-      questions: pack.pack.questions,
+      categories: pack.categories.map(({ id }) => ({ id, name: categoryName(id, locale) })),
+      questions: pack.questions,
     };
-  }, [locale, custom, pack]);
+  }, [builtIn, locale, custom, pack]);
+}
+
+/** The event carries the category name in the quiz master's language; show it in this player's. */
+export function quizCategoryName(question: QuizQuestion, locale: Locale): string {
+  if (localeForHash(question.setHash) === undefined) return question.category;
+  const id = CATEGORY_IDS.find((c) => question.questionId.startsWith(`${c}-${question.difficulty}-`));
+  return id === undefined ? question.category : categoryName(id, locale);
 }

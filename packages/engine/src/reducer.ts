@@ -27,6 +27,7 @@ import type {
   QuestionId,
   Team,
   TeamId,
+  TurnPhase,
   TurnRecord,
 } from './types.js';
 
@@ -52,6 +53,8 @@ export interface GameState {
   readonly spectatorIds: readonly PlayerId[];
   readonly turnOrder: readonly TeamId[];
   readonly scores: Readonly<Record<TeamId, number>>;
+  /** The turn in which each player last had to pick a category; drives picker rotation. */
+  readonly pickedAt: Readonly<Record<PlayerId, number>>;
   /** Turns each team has been dealt; drives answerer rotation. */
   readonly teamTurns: Readonly<Record<TeamId, number>>;
   readonly turnIndex: number;
@@ -79,6 +82,8 @@ export interface GameState {
   readonly locked: boolean;
   /** Players the host has kicked. Every future event from one of these ids is refused. */
   readonly bannedIds: readonly PlayerId[];
+  /** The follow-up game, once someone has opened one. */
+  readonly rematch: { readonly gameId: GameId; readonly joinCode: string; readonly by: PlayerId } | null;
   /** Null in every game that is not a pub quiz. */
   readonly quiz: QuizState | null;
   /** Events the reducer refused, with a reason. Surfaced for debugging, not play. */
@@ -143,6 +148,7 @@ function createState(event: SignedEvent, body: Extract<GameEventBody, { type: 'g
     spectatorIds: [],
     turnOrder: [],
     scores: {},
+    pickedAt: {},
     teamTurns: {},
     turnIndex: 0,
     roundIndex: 0,
@@ -158,6 +164,7 @@ function createState(event: SignedEvent, body: Extract<GameEventBody, { type: 'g
     winnerTeamId: null,
     locked: false,
     bannedIds: [],
+    rematch: null,
     quiz: body.mode === 'quiz' ? createQuiz(event.author) : null,
     rejected: [],
   };
@@ -203,7 +210,7 @@ function apply(state: GameState, event: SignedEvent, pack: ContentPack): GameSta
 
     case 'team/created': {
       if (state.players[author] === undefined) return 'unknown player';
-      if (state.phase !== 'lobby' && quiz === null && !state.rules.allowLateJoin) return 'game already started';
+      if (state.phase !== 'lobby' && quiz === null) return 'game already started';
       if (state.teams.some((t) => t.id === body.teamId)) return 'team id taken';
       const team: Team = { id: body.teamId, name: body.name, memberIds: [] };
       return { ...state, teams: [...state.teams, team] };
@@ -211,7 +218,13 @@ function apply(state: GameState, event: SignedEvent, pack: ContentPack): GameSta
 
     case 'team/joined': {
       if (state.players[author] === undefined) return 'unknown player';
-      if (state.phase !== 'lobby' && quiz === null && !state.rules.allowLateJoin) return 'game already started';
+      if (state.phase !== 'lobby' && quiz === null) {
+        // Only for someone without a team, and only into a team that is already
+        // in the turn order: nobody switches sides, and no turns move (R-9).
+        if (state.phase !== 'playing' || !state.rules.allowLateJoin) return 'game already started';
+        if (state.teams.some((t) => t.memberIds.includes(author))) return 'cannot switch teams mid-game';
+        if (state.scores[body.teamId] === undefined) return 'that team is not playing';
+      }
       if (author === quiz?.masterId) return 'the quiz master is not on a team';
       if (quiz !== null && questionPending(quiz)) return 'wait for the next question';
       if (!state.teams.some((t) => t.id === body.teamId)) return 'no such team';
@@ -276,6 +289,8 @@ function apply(state: GameState, event: SignedEvent, pack: ContentPack): GameSta
       // The acting team may not deal its own question, or it could precompute
       // the nonce and know the question before choosing a difficulty (R-10).
       if (memberOf(state, teamId, author)) return 'the acting team cannot draw its own question';
+      // Nor may a bystander, who could deal and then join the acting team.
+      if (!mayDeal(state, author)) return 'only another team can deal';
       if (typeof body.nonce !== 'string' || body.nonce.length < 8) return 'nonce too short';
 
       const { categoryIds, bag, bagCycle } = peekCategoryOptions(state, CATEGORY_OPTIONS_COUNT);
@@ -286,11 +301,13 @@ function apply(state: GameState, event: SignedEvent, pack: ContentPack): GameSta
           ? (team.memberIds[turns % team.memberIds.length] as PlayerId)
           : null;
 
+      const pickerId = nextPicker(state);
       const active: ActiveTurn = {
         turnIndex: state.turnIndex,
         roundIndex: state.roundIndex,
         teamId,
         nominatedId,
+        pickerId,
         categoryId: null,
         categoryOptions: categoryIds,
         nonce: body.nonce,
@@ -304,6 +321,7 @@ function apply(state: GameState, event: SignedEvent, pack: ContentPack): GameSta
         bag,
         bagCycle,
         active,
+        pickedAt: markPicked(state, pickerId),
         teamTurns: { ...state.teamTurns, [teamId]: turns + 1 },
       };
     }
@@ -316,16 +334,10 @@ function apply(state: GameState, event: SignedEvent, pack: ContentPack): GameSta
       // Same restriction as turn/drawn (R-10): the side answering the question
       // does not get to pick which one it is.
       if (memberOf(state, active.teamId, author)) return 'the acting team cannot choose its own category';
+      if (!mayPickCategory(state, active, author)) return 'someone else picks the category this turn';
       if (!active.categoryOptions.includes(body.categoryId)) return 'not one of the offered categories';
 
-      // Only the chosen category leaves the bag - the two offers nobody
-      // picked are still owed a turn (R-6), so they stay in place rather
-      // than being spent just for having been shown.
-      return {
-        ...state,
-        bag: removeFirst(state.bag, body.categoryId),
-        active: { ...active, categoryId: body.categoryId },
-      };
+      return settleCategory(state, active, body.categoryId);
     }
 
     case 'turn/difficulty': {
@@ -382,6 +394,17 @@ function apply(state: GameState, event: SignedEvent, pack: ContentPack): GameSta
       // Any peer may call time, including a peer on the acting team, because the
       // alternative is a game that waits forever on one locked phone (R-3).
       if (state.players[author] === undefined) return 'unknown player';
+      const phase = turnPhaseOf(active);
+      if (body.phase !== phase) return 'that clock is no longer running';
+      // The acting team is only waiting here, so a slow picker costs it nothing:
+      // the game picks one of the three instead.
+      if (phase === 'category') {
+        return settleCategory(
+          state,
+          active,
+          createRng(active.nonce, 'category').pick(active.categoryOptions),
+        );
+      }
       // Timing out before choosing a level still costs something, at the
       // cheapest tier: doing nothing must not be free.
       const difficulty: Difficulty = active.difficulty ?? 'bscba';
@@ -405,11 +428,6 @@ function apply(state: GameState, event: SignedEvent, pack: ContentPack): GameSta
       if (author !== state.hostId) return 'only the host may kick a player';
       if (body.targetId === state.hostId) return 'the host cannot kick themselves';
       if (state.bannedIds.includes(body.targetId)) return state; // already banned
-      // Deliberately not handled: kicking the last member of a team
-      // mid-game leaves that team in `turnOrder` with nobody able to act on
-      // its turn. Same shape of problem as everyone on a team going
-      // permanently offline - not new, and not solved here; a real fix
-      // would be a team-elimination mechanic, which is a separate feature.
       const teams = state.teams.map((team) => ({
         ...team,
         memberIds: team.memberIds.filter((id) => id !== body.targetId),
@@ -420,7 +438,17 @@ function apply(state: GameState, event: SignedEvent, pack: ContentPack): GameSta
         spectatorIds: state.spectatorIds.filter((id) => id !== body.targetId),
         bannedIds: [...state.bannedIds, body.targetId],
       };
-      return quiz?.masterId === body.targetId ? appointMaster(next, quiz, state.hostId) : next;
+      if (quiz !== null) {
+        return quiz.masterId === body.targetId ? appointMaster(next, quiz, state.hostId) : next;
+      }
+      return withoutKicked(next, body.targetId);
+    }
+
+    case 'game/rematch': {
+      if (state.phase !== 'finished') return 'finish this game first';
+      if (state.players[author] === undefined) return 'unknown player';
+      if (state.rematch !== null) return 'the next game is already open';
+      return { ...state, rematch: { gameId: body.gameId, joinCode: body.joinCode, by: author } };
     }
 
     default: {
@@ -457,8 +485,7 @@ function resolve(state: GameState, active: ActiveTurn, res: Resolution): GameSta
     roundIndex: active.roundIndex,
     teamId: active.teamId,
     answererId: res.answererId,
-    // A timeout can land before the dealer ever picked a category (R-3: any
-    // peer may call time rather than let a stalled turn wait forever).
+    // Never null here: every turn has its category before it can resolve.
     categoryId: active.categoryId ?? '',
     difficulty: res.difficulty,
     questionId: active.questionId ?? '',
@@ -507,10 +534,34 @@ function armEndgameIfCrossed(state: GameState): GameState {
   return { ...state, endgameArmedRound: state.roundIndex };
 }
 
+/** On to the next team that still has a player: a kick can leave one empty. */
 function advanceCursor(state: GameState): GameState {
-  const cursor = state.cursor + 1;
-  if (cursor < state.turnOrder.length) return { ...state, cursor };
-  return { ...state, cursor: 0, roundIndex: state.roundIndex + 1 };
+  let { cursor, roundIndex } = state;
+  for (let i = 0; i < state.turnOrder.length; i += 1) {
+    cursor += 1;
+    if (cursor >= state.turnOrder.length) {
+      cursor = 0;
+      roundIndex += 1;
+    }
+    const team = teamById(state, state.turnOrder[cursor] as TeamId);
+    if (team !== undefined && team.memberIds.length > 0) break;
+  }
+  return { ...state, cursor, roundIndex };
+}
+
+/** Keep a running game moving after a kick took out the picker or the acting team's last player. */
+function withoutKicked(state: GameState, targetId: PlayerId): GameState {
+  if (state.phase !== 'playing') return state;
+  const acting = currentTeamId(state);
+  if (acting !== null && teamById(state, acting)?.memberIds.length === 0) {
+    return maybeFinish(
+      advanceCursor({ ...state, active: null, streak: 0, turnIndex: state.turnIndex + 1 }),
+    );
+  }
+  const { active } = state;
+  if (active === null || active.categoryId !== null || active.pickerId !== targetId) return state;
+  const pickerId = nextPicker(state);
+  return { ...state, active: { ...active, pickerId }, pickedAt: markPicked(state, pickerId) };
 }
 
 function maybeFinish(state: GameState): GameState {
@@ -589,6 +640,65 @@ function pickQuestion(
   // question and only repeats one if that pool is exhausted too.
   const sameTier = pack.questions.filter((q) => q.difficulty === difficulty);
   return pickFromPool(sameTier, asked, createRng(nonce, 'fallback', difficulty));
+}
+
+/**
+ * Who picks the category for the team that is up: the player off that team whose
+ * last pick is longest ago, so it is somebody else every turn whenever there is
+ * somebody else. First-timers go in team order after the acting team, one player
+ * per team at a time.
+ *
+ * Null when nobody else is on a team, which is only ever the case in solo.
+ */
+export function nextPicker(state: GameState): PlayerId | null {
+  const up = state.teams.findIndex((team) => team.id === currentTeamId(state));
+  if (up === -1) return null;
+  const others = [...state.teams.slice(up + 1), ...state.teams.slice(0, up)];
+  const rows = Math.max(0, ...others.map((team) => team.memberIds.length));
+  let best: PlayerId | null = null;
+  for (let row = 0; row < rows; row += 1) {
+    for (const team of others) {
+      const id = team.memberIds[row];
+      if (id === undefined) continue;
+      if (best === null || lastPick(state, id) < lastPick(state, best)) best = id;
+    }
+  }
+  return best;
+}
+
+const lastPick = (state: GameState, id: PlayerId): number => state.pickedAt[id] ?? -1;
+
+const markPicked = (state: GameState, id: PlayerId | null): GameState['pickedAt'] =>
+  id === null ? state.pickedAt : { ...state.pickedAt, [id]: state.turnIndex };
+
+/** Anyone on another team. In solo nobody is, and then the unteamed dealer may. */
+export function mayDeal(state: GameState, playerId: PlayerId): boolean {
+  if (state.players[playerId] === undefined) return false;
+  const team = state.teams.find((t) => t.memberIds.includes(playerId));
+  return team === undefined ? nextPicker(state) === null : team.id !== currentTeamId(state);
+}
+
+/** Only the designated picker, or in solo the unteamed dealer. */
+export function mayPickCategory(state: GameState, active: ActiveTurn, playerId: PlayerId): boolean {
+  return active.pickerId === null ? mayDeal(state, playerId) : active.pickerId === playerId;
+}
+
+/**
+ * Only the chosen category leaves the bag - the two offers nobody picked are
+ * still owed a turn (R-6), so they stay in place rather than being spent just
+ * for having been shown.
+ */
+function settleCategory(state: GameState, active: ActiveTurn, categoryId: CategoryId): GameState {
+  return {
+    ...state,
+    bag: removeFirst(state.bag, categoryId),
+    active: { ...active, categoryId },
+  };
+}
+
+export function turnPhaseOf(active: ActiveTurn): TurnPhase {
+  if (active.categoryId === null) return 'category';
+  return active.difficulty === null ? 'difficulty' : 'answer';
 }
 
 export function currentTeamId(state: GameState): TeamId | null {

@@ -49,7 +49,7 @@ argued about, so a group can fix its own game without a new build:
   scoreFloor: null,                 // [R-2] set to 0 to stop death spirals
   maxCorrectStreakPerTurn: null,    // [R-1] set to 3 to stop one-team-plays-everything
   finishTheRound: true,             // [R-5]
-  allowLateJoin: false,             // [R-9] late arrivals spectate until the next game
+  allowLateJoin: true,              // [R-9] late arrivals may join a team that is playing
   answerTimeoutMs: { graduate: 45_000, phd: 75_000, professor: 120_000 },
 }
 ```

@@ -1,10 +1,12 @@
-import { categoryName, leadingTeams, streakHistogram, type GameState, type QuizState } from '@dohhh/engine';
+import { categoryName, isBanned, leadingTeams, streakHistogram, type GameState, type QuizState } from '@dohhh/engine';
 import { Button, Card } from '@heroui/react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { isConnected } from '../lib/presence.js';
+import { quizCategoryName } from '../lib/quizSource.js';
 import { useApp } from '../lib/store.js';
-import { ActionBar, Notice, Screen } from '../ui/atoms.jsx';
+import { ActionBar, Notice, Screen, useElapsed } from '../ui/atoms.jsx';
 import { useIncomingSet } from '../ui/incomingSet.jsx';
 import { Standings } from '../ui/standings.jsx';
 
@@ -59,7 +61,7 @@ export function Results(): ReactNode {
               <div key={record.turnIndex} className="flex items-baseline justify-between gap-3">
                 <span className="min-w-0 truncate text-muted">
                   {state.teams.find((t2) => t2.id === record.teamId)?.name ?? t('team_fallback')} -{' '}
-                  {record.categoryId === '' ? t('no_category') : categoryName(record.categoryId, locale)}{' '}
+                  {categoryName(record.categoryId, locale)}{' '}
                   <span className="text-muted">({tc(`tiers.${record.difficulty}`)})</span>
                 </span>
                 <span
@@ -76,7 +78,8 @@ export function Results(): ReactNode {
       )}
 
       <ActionBar>
-        <Button variant="primary" size="lg" fullWidth onPress={leave}>
+        <PlayAgain state={state} />
+        <Button variant="ghost" fullWidth onPress={leave}>
           {t('done')}
         </Button>
       </ActionBar>
@@ -84,10 +87,55 @@ export function Results(): ReactNode {
   );
 }
 
+/**
+ * The next game with the same teams, so nobody has to scan again.
+ *
+ * The host opens it, and the others follow with one tap. Were it anyone's to
+ * open, two people pressing at once would split the group over two games. Only
+ * when the host is out of reach can somebody else do it.
+ */
+function PlayAgain({ state }: { state: GameState }): ReactNode {
+  const { t } = useTranslation('results');
+  const snapshot = useApp((s) => s.snapshot);
+  const me = useApp((s) => s.identity?.id ?? '');
+  const busy = useApp((s) => s.busy);
+  const playAgain = useApp((s) => s.playAgain);
+  const settled = useElapsed(12_000);
+  if (snapshot === null || isBanned(state, me)) return null;
+
+  const solo = state.rules.minTeams === 1;
+  const hostName = state.players[state.hostId]?.username ?? '';
+  const hostHere = isConnected(snapshot, me, state.hostId);
+  const mayOpen = solo || state.hostId === me || (settled && !hostHere);
+  const { rematch } = state;
+  if (rematch === null && !mayOpen) {
+    return <p className="text-center text-sm text-muted">{t('rematch_wait', { host: hostName })}</p>;
+  }
+  return (
+    <>
+      {rematch !== null && (
+        <p className="text-center text-sm">
+          {t('rematch_open', { name: state.players[rematch.by]?.username ?? hostName })}
+        </p>
+      )}
+      <Button
+        variant="primary"
+        size="lg"
+        fullWidth
+        isDisabled={busy !== null}
+        onPress={() => void playAgain()}
+      >
+        {busy ?? t(solo ? 'again_solo' : rematch === null ? 'again' : 'rematch_join')}
+      </Button>
+    </>
+  );
+}
+
 /** Every question with how many teams got it, and a way to keep the set it came from. */
 function QuizRecap({ quiz }: { quiz: QuizState }): ReactNode {
   const { t } = useTranslation('results');
   const { t: tc } = useTranslation('common');
+  const locale = useApp((s) => s.locale);
   const set = useApp((s) => (s.snapshot === null ? undefined : s.session?.getSet(quiz.setHash)));
   const incoming = useIncomingSet();
   return (
@@ -106,7 +154,7 @@ function QuizRecap({ quiz }: { quiz: QuizState }): ReactNode {
           {quiz.history.map((question) => (
             <div key={question.index} className="flex items-baseline justify-between gap-3">
               <span className="min-w-0 truncate text-muted">
-                {question.category} ({tc(`tiers.${question.difficulty}`)})
+                {quizCategoryName(question, locale)} ({tc(`tiers.${question.difficulty}`)})
               </span>
               <span className="shrink-0 tabular-nums">
                 {t('teams_correct', {

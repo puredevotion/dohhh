@@ -1,9 +1,9 @@
 import { confusablePlayerPairs, isBanned, startCheck, teamOf } from '@dohhh/engine';
-import { buildTicket, ticketUrl } from '@dohhh/net';
-import { Button, Card, Chip, Input } from '@heroui/react';
+import { Button, Card, Chip, Input, Spinner } from '@heroui/react';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { isConnected } from '../lib/presence.js';
 import { useApp } from '../lib/store.js';
 import {
   ActionBar,
@@ -12,9 +12,10 @@ import {
   PlayerTag,
   Screen,
   StalledWarning,
+  useElapsed,
 } from '../ui/atoms.jsx';
+import { Invite, KickButton, LeaveGame } from '../ui/game.jsx';
 import { ErrorNotice, SyncWarnings } from '../ui/notices.jsx';
-import { QrImage } from '../ui/qr.jsx';
 
 /** Above this many devices in one mesh, warn: it is O(n^2) and untested (R-19). */
 const MESH_COMFORT_LIMIT = 10;
@@ -28,25 +29,15 @@ export function Lobby(): ReactNode {
   const sitWith = useApp((s) => s.sitWith);
   const leaveCurrentTeam = useApp((s) => s.leaveCurrentTeam);
   const setRoomLocked = useApp((s) => s.setRoomLocked);
-  const kickPlayer = useApp((s) => s.kickPlayer);
   const appoint = useApp((s) => s.appointQuizMaster);
   const begin = useApp((s) => s.begin);
   const leave = useApp((s) => s.leave);
   const [teamName, setTeamName] = useState('');
+  // The others introduce themselves within a few seconds of connecting.
+  const settled = useElapsed(12_000);
 
   const state = snapshot?.state ?? null;
-  if (state === null || identity === null || snapshot === null) {
-    return (
-      <Screen title={t('title')}>
-        <Notice>{t('waiting_for_game')}</Notice>
-        <ActionBar>
-          <Button variant="ghost" fullWidth onPress={leave}>
-            {tc('actions.leave')}
-          </Button>
-        </ActionBar>
-      </Screen>
-    );
-  }
+  if (state === null || identity === null || snapshot === null) return <WaitingForGame />;
 
   if (isBanned(state, identity.id)) {
     return (
@@ -64,11 +55,15 @@ export function Lobby(): ReactNode {
   const myTeam = teamOf(state, identity.id);
   const gate = startCheck(state, identity.id);
   const isHost = state.hostId === identity.id;
-  const ticket = buildTicket(state);
   const { quiz } = state;
   const isMaster = quiz?.masterId === identity.id;
   const mayAppoint = quiz !== null && (isMaster || isHost);
   const deviceCount = snapshot.peerCount + 1;
+  const me = state.players[identity.id];
+  const hostName = state.players[state.hostId]?.username ?? t('someone');
+  const hostAway = settled && !isConnected(snapshot, identity.id, state.hostId);
+  // The host is busy getting people in, everyone else has just come in on this very code.
+  const inviteFirst = isHost && gate.staffed < Math.max(2, state.rules.minTeams);
 
   return (
     <Screen
@@ -76,7 +71,7 @@ export function Lobby(): ReactNode {
       subtitle={
         isHost
           ? t('hosting_you')
-          : t('hosting_other', { name: state.players[state.hostId]?.username ?? t('someone') })
+          : t('hosting_other', { name: hostName })
       }
       aside={
         <ConnectionPill
@@ -109,22 +104,17 @@ export function Lobby(): ReactNode {
         <Notice tone="warn">{t('mesh_warning', { count: deviceCount })}</Notice>
       )}
 
-      <Card>
-        <Card.Header>
-          <Card.Title>{t('invite.title')}</Card.Title>
-          <Card.Description>{t('invite.description')}</Card.Description>
-        </Card.Header>
-        <Card.Content className="flex flex-col gap-4">
-          <QrImage value={ticketUrl(globalThis.location.origin + globalThis.location.pathname, ticket)} />
-          <div className="flex flex-wrap justify-center gap-1.5">
-            {state.joinCode.split('-').map((word, index) => (
-              <Chip key={`${word}-${index}`} variant="soft" size="md" className="font-mono">
-                {word}
-              </Chip>
-            ))}
-          </div>
-        </Card.Content>
-      </Card>
+      {me === undefined ? (
+        <Notice tone={state.locked ? 'warn' : 'info'}>
+          {state.locked ? t('closed') : t('join:joining')}
+        </Notice>
+      ) : (
+        !isHost && <Notice>{t('you_are_in', { name: me.username })}</Notice>
+      )}
+
+      {hostAway && <Notice tone="warn">{t('host_away', { name: hostName })}</Notice>}
+
+      {inviteFirst && <Invite key="first" state={state} startOpen />}
 
       {quiz !== null && (
         <Card>
@@ -145,7 +135,9 @@ export function Lobby(): ReactNode {
 
       <Card>
         <Card.Header>
-          <Card.Title>{t('teams.title')}</Card.Title>
+          <Card.Title>
+            {myTeam === undefined && !isMaster ? t('teams.title_choose') : t('teams.title')}
+          </Card.Title>
           <Card.Description>{t('teams.description')}</Card.Description>
         </Card.Header>
         <Card.Content className="flex flex-col gap-3">
@@ -185,16 +177,16 @@ export function Lobby(): ReactNode {
                     <span className="text-xs italic">{t('teams.empty')}</span>
                   ) : (
                     team.memberIds.map((id) => (
-                      <div key={id} className="flex items-center justify-between gap-2">
+                      <div key={id} className="flex flex-wrap items-center justify-between gap-2">
                         <PlayerTag id={id} username={state.players[id]?.username ?? t('someone')} />
-                        <span className="flex items-center">
+                        <span className="-mr-3 ml-auto flex items-center">
                           {mayAppoint && (
                             <Button variant="ghost" size="sm" onPress={() => appoint(id)}>
                               {t('quiz_master.appoint')}
                             </Button>
                           )}
                           {isHost && id !== identity.id && (
-                            <KickButton onPress={() => kickPlayer(id)} t={t} />
+                            <KickButton playerId={id} />
                           )}
                         </span>
                       </div>
@@ -205,6 +197,9 @@ export function Lobby(): ReactNode {
             );
           })}
 
+          <p className="mt-1 text-sm text-muted">
+            {myTeam === undefined && !isMaster ? t('teams.new_and_join') : t('teams.new')}
+          </p>
           <div className="flex gap-2">
             <Input
               value={teamName}
@@ -238,13 +233,15 @@ export function Lobby(): ReactNode {
               <div key={id} className="flex items-center justify-between gap-2">
                 <PlayerTag id={id} username={state.players[id]?.username ?? t('someone')} />
                 {isHost && id !== identity.id && (
-                  <KickButton onPress={() => kickPlayer(id)} t={t} />
+                  <KickButton playerId={id} />
                 )}
               </div>
             ))}
           </Card.Content>
         </Card>
       )}
+
+      {!inviteFirst && <Invite key="later" state={state} />}
 
       {quiz === null && (
         <Card variant="secondary">
@@ -315,44 +312,56 @@ export function Lobby(): ReactNode {
           </>
         ) : (
           <div className="rounded-xl border border-border/40 px-4 py-3 text-center text-sm text-muted">
-            {myTeam === undefined && !isMaster ? t('start.pick_team') : t('start.ready_waiting')}
+            {myTeam !== undefined
+              ? t('start.ready_waiting', { team: myTeam.name, host: hostName })
+              : isMaster
+                ? t('start.master_waiting', { host: hostName })
+                : t('start.pick_team')}
           </div>
         )}
+        <LeaveGame />
+      </ActionBar>
+    </Screen>
+  );
+}
+
+/** Joined the room, but nobody has sent the game yet. Usually over in a second; if not, say so. */
+function WaitingForGame(): ReactNode {
+  const { t } = useTranslation('join');
+  const leave = useApp((s) => s.leave);
+  const resume = useApp((s) => s.resume);
+  const [attempt, setAttempt] = useState(0);
+  return (
+    <Screen title={t('title')}>
+      <Searching key={attempt} />
+      <ActionBar>
+        <Button
+          variant="secondary"
+          fullWidth
+          onPress={() => {
+            setAttempt(attempt + 1);
+            void resume();
+          }}
+        >
+          {t('try_again')}
+        </Button>
         <Button variant="ghost" fullWidth onPress={leave}>
-          {t('start.leave_game')}
+          {t('back_home')}
         </Button>
       </ActionBar>
     </Screen>
   );
 }
 
-/** Host-only, confirm-on-second-press rather than a modal - a kick is rare enough not to need one. */
-function KickButton({
-  onPress,
-  t,
-}: {
-  onPress: () => void;
-  t: (key: string) => string;
-}): ReactNode {
-  const [confirming, setConfirming] = useState(false);
-  if (!confirming) {
-    return (
-      <Button variant="ghost" size="sm" onPress={() => setConfirming(true)}>
-        {t('kick.kick')}
-      </Button>
-    );
-  }
+function Searching(): ReactNode {
+  const { t } = useTranslation('join');
+  const late = useElapsed(15_000);
   return (
-    <Button
-      variant="secondary"
-      size="sm"
-      onPress={() => {
-        setConfirming(false);
-        onPress();
-      }}
-    >
-      {t('kick.confirm')}
-    </Button>
+    <div role="status" className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
+      <Spinner size="lg" />
+      <p className="text-lg font-medium">{t('joining')}</p>
+      {late && <Notice tone="warn">{t('game_not_found')}</Notice>}
+    </div>
   );
 }
 

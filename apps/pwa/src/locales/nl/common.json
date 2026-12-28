@@ -47,7 +47,9 @@
     "log_full": "Dit spel is te groot geworden om nog iets toe te voegen.",
     "not_accepted": "Dat is niet gelukt. Probeer het opnieuw.",
     "not_caught_up": "Dat is niet gelukt - het spel is nog niet bijgewerkt.",
-    "pack_load": "Kon de vragen niet laden. Controleer of dit apparaat online is en probeer het opnieuw."
+    "pack_load": "Kon de vragen niet laden. Controleer of dit apparaat online is en probeer het opnieuw.",
+    "too_late": "Dat was te laat: het spel was al verder.",
+    "room_locked": "De host heeft de ruimte gesloten, dus je kunt nog niet meedoen. Vraag of die weer open kan."
   },
   "update": {
     "ready": "Er staat een nieuwe versie klaar. Laat iedereen updaten voordat jullie beginnen.",

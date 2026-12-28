@@ -16,5 +16,9 @@
   "refusal": {
     "protocol-mismatch": "That game is running a different version of Dohhh. Update both devices before you play.",
     "pack-mismatch": "That game uses questions this device does not have. Update both devices before you play."
-  }
+  },
+  "joining": "Joining...",
+  "game_not_found": "We can't find the game. Is it still open on the host's phone, and is that phone online?",
+  "back_home": "Back to home",
+  "invalid_link": "This invitation doesn't work: part of the link is missing. Scan the code again, or type the four words."
 }

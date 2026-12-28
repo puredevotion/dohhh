@@ -6,5 +6,8 @@
   "name_placeholder": "Ada",
   "name_label": "Your name",
   "start_playing": "Start playing",
-  "privacy_note": "Nothing is sent to a server. Your key stays on this device."
+  "privacy_note": "Nothing is sent to a server. Your key stays on this device.",
+  "invited_title": "You're invited to a game",
+  "invited_description": "Pick a name and you're in. No account, no password.",
+  "join_game": "Join the game"
 }

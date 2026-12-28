@@ -9,7 +9,6 @@ import {
   setHash,
   type Difficulty,
   type GameState,
-  type Locale,
   type Question,
   type QuizState,
 } from '@dohhh/engine';
@@ -291,7 +290,8 @@ function Picker({
   );
 }
 
-const BUILT_IN: Readonly<Record<Locale, string>> = { en: 'Dohhh (English)', nl: 'Dohhh (Nederlands)' };
+/** One choice, not one per language: every player reads these in their own. */
+const BUILT_IN = 'Dohhh';
 
 function SetChoice({ quiz }: { quiz: QuizState }): ReactNode {
   const { t } = useTranslation('quiz');
@@ -304,12 +304,12 @@ function SetChoice({ quiz }: { quiz: QuizState }): ReactNode {
 
   // Start with the built-in questions, so a quiz can begin without any setup.
   useEffect(() => {
-    if (quiz.setHash === '') send({ type: 'quiz/set', setHash: PACK_HASHES[locale], name: BUILT_IN[locale] });
+    if (quiz.setHash === '') send({ type: 'quiz/set', setHash: PACK_HASHES[locale], name: BUILT_IN });
   }, [quiz.setHash, locale, send]);
 
   const own = sets.filter((set) => set.questions.some(isPlayable)).map((set) => ({ set, hash: setHash(set) }));
   const options = [
-    ...(['en', 'nl'] as const).map((l) => ({ value: PACK_HASHES[l], label: BUILT_IN[l] })),
+    { value: localeForHash(quiz.setHash) === undefined ? PACK_HASHES[locale] : quiz.setHash, label: BUILT_IN },
     ...own.map(({ set, hash }) => ({ value: hash, label: set.name })),
   ];
   // Chosen by an earlier quiz master, from their phone.
@@ -324,10 +324,7 @@ function SetChoice({ quiz }: { quiz: QuizState }): ReactNode {
       onChange={(hash) => {
         const mine = own.find((o) => o.hash === hash);
         if (mine !== undefined) chooseOwnSet(mine.set);
-        else {
-          const builtIn = localeForHash(hash);
-          if (builtIn !== undefined) send({ type: 'quiz/set', setHash: hash, name: BUILT_IN[builtIn] });
-        }
+        else if (localeForHash(hash) !== undefined) send({ type: 'quiz/set', setHash: hash, name: BUILT_IN });
       }}
     />
   );

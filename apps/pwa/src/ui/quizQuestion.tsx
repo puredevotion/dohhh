@@ -3,6 +3,8 @@ import { Card } from '@heroui/react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { quizCategoryName } from '../lib/quizSource.js';
+import { useApp } from '../lib/store.js';
 import { FormulaText, TierBadge } from './atoms.jsx';
 
 const letter = (index: number): string => String.fromCharCode(65 + index);
@@ -23,6 +25,7 @@ export function QuestionCard({
   onPick?: (index: number) => void;
 }): ReactNode {
   const { t } = useTranslation('quiz');
+  const locale = useApp((s) => s.locale);
   const presented = question === undefined ? null : presentQuestion(question, current.nonce);
   const hidden = current.stage === 'announced' && !showAnswer;
   const right = current.correctIndex ?? (showAnswer ? presented?.correctIndex : undefined);
@@ -31,7 +34,7 @@ export function QuestionCard({
       <Card.Header>
         <Card.Description className="flex flex-wrap items-center gap-2">
           <span>{t('question_number', { number: current.index + 1 })}</span>
-          <span>{current.category}</span>
+          <span>{quizCategoryName(current, locale)}</span>
           <TierBadge difficulty={current.difficulty} />
         </Card.Description>
         {current.onlyTeams !== null && <Card.Description>{t('deciding')}</Card.Description>}
