@@ -85,9 +85,13 @@ import { SWISS_HISTORY as SWISS_HISTORY_NL } from './nl/swisshistory.js';
 import { THEORETICAL_PHYSICS as THEORETICAL_PHYSICS_NL } from './nl/theoreticalphysics.js';
 import { VIDEOGAMES as VIDEOGAMES_NL } from './nl/videogames.js';
 import { expand } from './row.js';
+import { GASTRONOMY as GASTRONOMY_NL } from './nl/gastronomy.js';
+import { OENOLOGY as OENOLOGY_NL } from './nl/oenology.js';
+import { COOKING as COOKING_NL } from './nl/cooking.js';
+import { FOOD_HISTORY as FOOD_HISTORY_NL } from './nl/foodhistory.js';
 
 /**
- * The same sixty-one categories, four tiers, fifteen questions each -
+ * The same sixty-five categories, four tiers, fifteen questions each -
  * translated to Dutch. Question ids, categories and difficulties mirror
  * the English pack row for row (see packages/engine/src/content/nl/*), so a
  * game only ever needs one pack. A phone set to another language joins with the
@@ -160,5 +164,9 @@ export const SEED_PACK_NL: ContentPack = {
     ...expand('centralasiadev', CENTRAL_ASIA_DEV_NL),
     ...expand('microecon', MICROECON_NL),
     ...expand('macroecon', MACROECON_NL),
+    ...expand('gastronomy', GASTRONOMY_NL),
+    ...expand('oenology', OENOLOGY_NL),
+    ...expand('cooking', COOKING_NL),
+    ...expand('foodhistory', FOOD_HISTORY_NL),
   ],
 };

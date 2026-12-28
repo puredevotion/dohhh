@@ -20,8 +20,8 @@ and you keep the turn; get it wrong and it costs you and moves on. First to 46
 wins outright, no waiting for the round to finish.
 
 > **Status: working prototype.** The rules engine, the sync protocol and the web
-> app are built, tested and verified end to end. The bundled bank is 3660
-> questions across 61 categories, in English and in Dutch. Read
+> app are built, tested and verified end to end. The bundled bank is 3900
+> questions across 65 categories, in English and in Dutch. Read
 > [`docs/ADVERSARIAL-REVIEW.md`](docs/ADVERSARIAL-REVIEW.md) before forming an
 > opinion about any of it; the known weaknesses are written down there, including
 > the two that no amount of engineering settles.
@@ -136,7 +136,7 @@ hand over a directory:
   bachelor's degree in the field, "Easy peasy" is a master's, "Common Knowledge"
   is a PhD or ten years in it, and "Dohhh" is twenty years and following the
   literature. None of the four is general knowledge.
-- **Categories.** Sixty-one, from Assyrian history to screen technology, with
+- **Categories.** Sixty-five, from Assyrian history to screen technology, with
   fifteen questions per tier in each. The list is in
   [`categories.ts`](packages/engine/src/categories.ts).
 - **Identity.** Pick a name at first launch. The device generates an Ed25519
