@@ -1,5 +1,4 @@
 {
-  "signed_in_as": "Ingelogd als",
   "save": "Opslaan",
   "edit": "bewerk",
   "device_label": "apparaat {{id}}",
@@ -9,12 +8,14 @@
   "pack_version": "build {{time}}",
   "check_for_update": "controleer op update",
   "checking_for_update": "controleren…",
-  "host_game": "Organiseer een spel",
+  "host_game": "Start een spel",
   "join_game": "Doe mee met een spel",
   "play_solo": "Speel solo",
   "rejoin_last_game": "Hervat mijn laatste spel",
   "betting_title": "Zo verloopt een ronde",
-  "betting_description": "Een tegenstander legt je drie willekeurig getrokken categorieën voor - die kiest hij niet zelf en kan je dus niet sturen. Jij kiest er één, en gokt vervolgens hoe moeilijk een vraag je aandurft. Goed, en je houdt de beurt en incasseert de punten hieronder. Fout, en het kost je punten, en de beurt gaat door.",
+  "betting_description": "Een tegenstander kiest voor jullie één van drie willekeurige categorieën, elke beurt iemand anders. Daarna gokken jullie hoe moeilijk de vraag mag zijn. Goed, en je houdt de beurt en krijgt de punten hieronder. Fout, en het kost je punten en de beurt gaat door.",
   "betting_rules": "Het laagste niveau mag maximaal drie keer op een rij gespeeld worden, daarna gaat de beurt hoe dan ook door. Het team dat als eerste {{target}} bereikt, wint.",
-  "question_sets": "Vragensets"
+  "question_sets": "Vragensets",
+  "playing_as": "Je speelt als",
+  "back_to_game": "Terug naar je spel"
 }

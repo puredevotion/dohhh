@@ -100,7 +100,10 @@ export interface RulesConfig {
   readonly maxCorrectStreakPerTurn: number | null;
   /** Crossing the target arms the endgame; the round then completes (R-5). */
   readonly finishTheRound: boolean;
-  /** Arrivals after `game/started` spectate rather than mutate turn order (R-9). */
+  /**
+   * Whether someone without a team may join an existing one mid-game. Never a
+   * new team, so the turn order stays as it was at the start (R-9).
+   */
   readonly allowLateJoin: boolean;
   /**
    * Minimum teams, not players — two players on one team is not a game
@@ -118,7 +121,7 @@ export const DEFAULT_RULES: RulesConfig = {
   scoreFloor: null,
   maxCorrectStreakPerTurn: null,
   finishTheRound: false,
-  allowLateJoin: false,
+  allowLateJoin: true,
   minTeams: 2,
 };
 

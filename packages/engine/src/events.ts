@@ -2,17 +2,19 @@ import { canonicalJson, sha256Hex } from './canonical.js';
 import type { Identity } from './identity.js';
 import { playerIdFromPublicKey, sign, verify } from './identity.js';
 import { newGameId } from './ids.js';
+import { isValidJoinCode } from './joincode.js';
 import type { QuizEventBody } from './quiz.js';
 import type { RulesConfig } from './rules.js';
-import type { CategoryId, Difficulty, GameId, GameMode, PlayerId, TeamId } from './types.js';
+import type { CategoryId, Difficulty, GameId, GameMode, PlayerId, TeamId, TurnPhase } from './types.js';
 
 /**
  * Wire format version. Peers refuse to play across a mismatch rather than
  * discovering the incompatibility on turn nine (R-11).
  *
- * Bumped to 5 when `game/created` gained `mode` and the pub quiz was added.
+ * Bumped to 6 when one designated player got to pick the category, `turn/timeout`
+ * gained `phase`, and `game/rematch` was added.
  */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 export type GameEventBody =
   | QuizEventBody
@@ -55,8 +57,16 @@ export type GameEventBody =
       /** Index into the presented (shuffled) option order. */
       readonly chosenIndex: number;
     }
-  /** Proposable by any peer, so one locked phone cannot stall the game (R-3). */
-  | { readonly type: 'turn/timeout'; readonly turnIndex: number }
+  /**
+   * Proposable by any peer, so one locked phone cannot stall the game (R-3).
+   *
+   * `phase` says which clock ran out. Without it, a timeout for a slow category
+   * pick that crosses the pick itself on the wire would land in the next phase
+   * and cost the acting team points.
+   */
+  | { readonly type: 'turn/timeout'; readonly turnIndex: number; readonly phase: TurnPhase }
+  /** Points everyone at the follow-up game. The first one after the finish counts. */
+  | { readonly type: 'game/rematch'; readonly gameId: GameId; readonly joinCode: string }
   /**
    * Host-only. Blocks brand-new `player/joined` announcements while set -
    * an already-known player (one already in `state.players`, e.g.
@@ -255,7 +265,12 @@ function hasValidFields(body: GameEventBody): boolean {
     case 'turn/answered':
       return Number.isSafeInteger(body.turnIndex) && Number.isSafeInteger(body.chosenIndex);
     case 'turn/timeout':
-      return Number.isSafeInteger(body.turnIndex);
+      return (
+        Number.isSafeInteger(body.turnIndex) &&
+        (body.phase === 'category' || body.phase === 'difficulty' || body.phase === 'answer')
+      );
+    case 'game/rematch':
+      return text(body.gameId) && /^game_[a-z2-7]{10}$/.test(body.gameId) && text(body.joinCode) && isValidJoinCode(body.joinCode);
     case 'room/locked':
       return typeof body.locked === 'boolean';
     case 'player/kicked':

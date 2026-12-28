@@ -150,6 +150,27 @@ describe.each([
   });
 });
 
+describe('two languages, one game', () => {
+  // Each player sees a question in their own language while an answer travels as
+  // an option index, so an index has to mean the same option in both packs.
+  it('has the same questions, the same right answer and the same option order', () => {
+    const dutch = new Map(SEED_PACK_NL.questions.map((q) => [q.id, q]));
+    expect(dutch.size).toBe(SEED_PACK.questions.length);
+    const problems = SEED_PACK.questions.filter((en) => {
+      const nl = dutch.get(en.id);
+      return (
+        nl === undefined ||
+        nl.category !== en.category ||
+        nl.difficulty !== en.difficulty ||
+        nl.answer !== en.answer ||
+        // Names, years and formulas read the same in both languages.
+        en.options.some((option, i) => nl.options.includes(option) && nl.options[i] !== option)
+      );
+    });
+    expect(problems.map((q) => q.id)).toEqual([]);
+  });
+});
+
 describe('rotation', () => {
   it('rotates without changing which option is correct', () => {
     // The rotation is only safe if it is meaning-preserving, so assert it

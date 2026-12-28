@@ -10,6 +10,7 @@ import { Button, Card, Input } from '@heroui/react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { isConnected } from '../lib/presence.js';
 import { useQuizSource } from '../lib/quizSource.js';
 import { useApp } from '../lib/store.js';
 import {
@@ -49,10 +50,7 @@ export function Quiz(): ReactNode {
 
   const isMaster = quiz.masterId === identity.id;
   const masterName = state.players[quiz.masterId]?.username ?? t('someone');
-  // Someone else being in touch with them is enough: events travel through that phone.
-  const masterHere =
-    isMaster ||
-    snapshot.peers.some((peer) => peer.player === quiz.masterId || peer.sees.includes(quiz.masterId));
+  const masterHere = isConnected(snapshot, identity.id, quiz.masterId);
 
   return (
     <Screen

@@ -47,7 +47,9 @@
     "log_full": "This game has grown too large to accept anything else.",
     "not_accepted": "That did not go through. Try again.",
     "not_caught_up": "That did not go through - the game has not caught up yet.",
-    "pack_load": "Could not load the questions. Check this device is online and try again."
+    "pack_load": "Could not load the questions. Check this device is online and try again.",
+    "too_late": "That came too late: the game had already moved on.",
+    "room_locked": "The host closed the room, so you cannot take part yet. Ask them to open it."
   },
   "update": {
     "ready": "A newer version is ready. Everyone should update before you start.",

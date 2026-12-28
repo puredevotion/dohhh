@@ -6,5 +6,8 @@
   "name_placeholder": "Ada",
   "name_label": "Jouw naam",
   "start_playing": "Beginnen met spelen",
-  "privacy_note": "Er wordt niets naar een server gestuurd. Je sleutel blijft op dit apparaat."
+  "privacy_note": "Er wordt niets naar een server gestuurd. Je sleutel blijft op dit apparaat.",
+  "invited_title": "Je bent uitgenodigd voor een spel",
+  "invited_description": "Kies een naam en je doet mee. Geen account, geen wachtwoord.",
+  "join_game": "Doe mee"
 }

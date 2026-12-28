@@ -10,9 +10,9 @@ offer `ô` without a fight, and an accented character in a domain, a package nam
 or an app-store search field costs more than it conveys. If a circumflex is
 wanted later it is a display-string change in one constant per surface.
 
-You are not asked "do you know this". An opposing team deals you a choice of
-three categories, and you bet **how much you think you know the one you pick**
-before you see the question: Too easy is worth 1 and costs 1, Easy
+You are not asked "do you know this". An opponent picks one of three categories
+for you, somebody else each turn, and you bet **how much you think you know about
+it** before you see the question: Too easy is worth 1 and costs 1, Easy
 peasy is worth 2 and costs 1, Common Knowledge is worth 5 and costs 3, and Dohhh
 is worth 15 and costs 10 - the names are ironic on purpose, none of the four is
 actually easy. Get it right
@@ -48,7 +48,11 @@ Two devices, one game:
 1. On the first phone: **Host a game**, name it, open the lobby.
 2. On the second: **Join a game** and either point the camera at the first
    phone's QR code, or type the four words.
-3. Make two teams, put a player on each, and the host presses start.
+3. Make two teams, with a player on each, and the host presses start. Whoever
+   makes a team is on it. Latecomers can still join a team during the game.
+
+The flags at the top switch between Dutch and English at any moment, for that
+phone only: two people can play the same question in two languages.
 
 Camera access needs HTTPS or `localhost` - a browser rule, not ours. The
 four-word code works everywhere and is the fallback the UI offers when scanning
@@ -147,8 +151,9 @@ hand over a directory:
   - 40 bits of entropy, speakable across a table.
 - **Teams.** Any number of players per team, any number of teams. A game needs
   **two teams with a player each**: two people on one team is not a game.
-- **A turn.** An *opposing* team deals a choice of three categories and publishes
-  a random nonce; they pick one of the three, then the acting team picks a tier; the
+- **A turn.** One *opponent*, somebody else each turn, gets three categories and
+  picks one. If they take too long, the game picks. Then the acting team picks a tier; the
+  phone that dealt has published a random nonce and the
   question is derived from the nonce, so the answering device cannot precompute
   it. Right, and the same team goes again. Wrong or out of time, and the turn
   passes.

@@ -16,5 +16,9 @@
   "refusal": {
     "protocol-mismatch": "Dat spel draait op een andere versie van Dohhh. Update beide apparaten voordat jullie gaan spelen.",
     "pack-mismatch": "Dat spel gebruikt vragen die dit apparaat niet heeft. Update beide apparaten voordat jullie gaan spelen."
-  }
+  },
+  "joining": "Bezig met aanmelden...",
+  "game_not_found": "We vinden het spel niet. Staat het nog open op de telefoon van de host, en is die online?",
+  "back_home": "Terug naar start",
+  "invalid_link": "Deze uitnodiging werkt niet: er mist een stuk van de link. Scan de code opnieuw, of typ de vier woorden."
 }

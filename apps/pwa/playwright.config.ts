@@ -14,6 +14,11 @@ export default defineConfig({
   use: {
     baseURL: 'http://localhost:4319',
     trace: 'on-first-retry',
+    launchOptions: {
+      // Lets phones in one test connect to each other: by default Chromium hides
+      // loopback addresses from the peers. See e2e/phones.ts.
+      args: ['--allow-loopback-in-peer-connection', '--disable-features=WebRtcHideLocalIpsWithMdns'],
+    },
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {

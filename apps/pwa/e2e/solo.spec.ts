@@ -3,8 +3,7 @@ import type { Page } from '@playwright/test';
 
 /**
  * Solo mode has no opponent, so it is the one path where the app itself has
- * to be the thing that calls time - see the `solo` branch added to
- * `useAutoTimeout`'s `enabled` check in Play.tsx. These tests exercise the
+ * to be the thing that calls time - see `useAutoTimeout` in Play.tsx. These tests exercise the
  * two symptoms that bug produced: the manual "Continue" advance, and the
  * unattended timer expiry that never used to fire at all in single player.
  *
@@ -28,8 +27,7 @@ test('single player: answering a question and pressing Continue deals the next o
 }) => {
   await startSoloGame(page);
 
-  // "Call time" is the only other button on the tier-pick screen.
-  await page.getByRole('button').filter({ hasNotText: /call time/i }).first().click();
+  await page.getByRole('button', { name: /Easy peasy/ }).click();
   await expect(page.getByRole('button', { name: /^A/ })).toBeVisible();
 
   // Which option is correct is irrelevant here - either outcome resolves the

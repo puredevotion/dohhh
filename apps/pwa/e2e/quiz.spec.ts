@@ -1,21 +1,19 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
-// Two real phones over the real relays, so it is kept out of CI: a public relay
-// having a bad day should not block a merge.
-test.skip(!!process.env.CI, 'needs public relays');
+import { button, newPhone, Relay } from './phones.js';
+
 test.setTimeout(180_000);
+
+const relay = new Relay();
 
 const slow = { timeout: 60_000 };
 
 async function phone(browser: Browser, name: string): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
-  await page.goto('/');
+  const page = await newPhone(browser, relay);
   await page.getByLabel('Your name').fill(name);
   await page.getByRole('button', { name: 'Start playing' }).click();
   return page;
 }
-
-const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name });
 
 async function joinWords(page: Page, words: string[]): Promise<void> {
   for (const [index, word] of words.entries()) {
@@ -64,9 +62,8 @@ test('a pub quiz with a home-made set, from sharing to a new quiz master', async
     await joinWords(page, words);
     await button(page, 'Join this game').click();
     await page.getByLabel('New team name').fill(team, slow);
-    await button(page, /^Add$/).click();
-    // Exactly this team's card, whichever order they arrived in.
-    await page.locator('div.rounded-xl', { hasText: team }).getByRole('button', { name: 'Join' }).click();
+    // Making a team puts you in it.
+    await button(page, /^Create$/).click();
     await expect(hana.locator('div.rounded-xl', { hasText: team })).toContainText(team === 'Reds' ? 'Ada' : 'Bob', slow);
   }
   await button(hana, 'Start the game').click();

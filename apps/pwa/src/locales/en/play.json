@@ -2,15 +2,12 @@
   "banned": {
     "notice": "The host removed you from this game. Whatever was in progress for your team continues without you; you can start or join a different one."
   },
-  "title": {
-    "team_to_play": "{{team}} to play"
-  },
   "subtitle": {
     "sudden_death": "Sudden death: the leaders are level and playing it out.",
     "final_round": "Final round: someone has crossed the line, so everyone gets an equal number of turns.",
     "round": "Round {{round}}, first to {{target}}"
   },
-  "watching_notice": "You are watching this one. You will be able to join a team for the next game.",
+  "watching_notice": "You're watching this game.",
   "unexpected_peer_one": "{{deviceCount}} devices connected but only {{knownPlayers}} known player. Someone may be watching who never joined - the join code is the only lock this game has.",
   "unexpected_peer_other": "{{deviceCount}} devices connected but only {{knownPlayers}} known players. Someone may be watching who never joined - the join code is the only lock this game has.",
   "announcer": {
@@ -28,15 +25,6 @@
     "streak_one": "{{count}} correct in a row - the turn has not moved.",
     "streak_other": "{{count}} correct in a row - the turn has not moved."
   },
-  "between_turns": {
-    "next_team": "Next team",
-    "title": "{{team}} are up",
-    "description_can_deal": "You'll get three categories to choose from for their question. They cannot deal their own - that is what stops them knowing the question in advance.",
-    "description_solo_dealing": "The dealer is drawing three categories to choose from.",
-    "description_opponent_dealing": "An opposing team is dealing three categories to choose from.",
-    "deal_button": "Deal three categories",
-    "waiting_for_opponents": "Waiting for your opponents to deal."
-  },
   "solo_deal_countdown": {
     "next_question_in": "Next question in {{seconds}}s"
   },
@@ -49,28 +37,60 @@
     "they_said": "They said: ",
     "answer": "Answer: "
   },
-  "choose_category": {
-    "title": "Choose a category",
-    "description_can_choose": "Pick one of the three - they will not know which until you do.",
-    "description_solo_revealing": "The dealer is revealing which one you get.",
-    "description_opponent_choosing": "An opposing player is choosing which of three categories to deal."
-  },
   "choose_tier": {
     "your_category_is": "Your category is",
     "betting_question": "How hard do you want it? You are betting before you see the question.",
-    "waiting_for_them": "them",
-    "waiting_for_team": "Waiting for {{team}} to choose a level.",
-    "seconds_to_answer": "{{seconds}} seconds to answer"
+    "waiting_for_team": "{{team}} now chooses how hard the question gets.",
+    "seconds_to_answer": "{{seconds}} seconds to answer",
+    "their_category_is": "Category for {{team}}"
   },
   "live_question": {
     "repeat_suffix": " - seen before, the pack ran dry",
     "nominated_note": "{{name}}'s turn to answer for the team - though anyone on it can tap.",
     "opponent_note": "Their question. You can see it, so no helping."
   },
-  "call_time_button": "Something stuck? Call time",
-  "phase_timer": {
-    "seconds_to_decide": "{{seconds}}s to decide",
-    "call_time": "Call time"
+  "low_time_announcement": "Ten seconds left.",
+  "someone": "Someone",
+  "seconds": "{{seconds}}s",
+  "role": {
+    "category_picker": "You choose: which category does {{team}} get?",
+    "category_acting_one": "Your turn. {{name}} is picking a category for you.",
+    "category_acting_other": "Your turn. {{name}} is picking a category for you.",
+    "category_watching": "{{name}} is picking the category for {{team}}.",
+    "difficulty_acting_one": "Your turn. Choose how hard.",
+    "difficulty_acting_other": "Your turn. Choose how hard.",
+    "difficulty_watching": "{{team}} is choosing how hard. You're watching.",
+    "answer_acting_one": "Your turn. Answer now.",
+    "answer_acting_other": "Your turn. Answer now.",
+    "answer_watching": "{{team}} is answering. You're watching.",
+    "solo_between": "Next question coming up.",
+    "solo_category": "Next question coming up.",
+    "solo_difficulty": "Choose how hard.",
+    "solo_answer": "Answer now."
   },
-  "low_time_announcement": "Ten seconds left."
+  "time_up": {
+    "pick": "Time's up: let the game pick",
+    "pick_note": "{{team}} gets one of the three at random. It costs no points.",
+    "end": "Time's up: end the turn",
+    "end_note": "{{team}} gets {{penalty}} and the turn moves on."
+  },
+  "late_join": {
+    "title": "Join in? Choose a team",
+    "description": "The game has started, but you can still join one of these teams.",
+    "join": "Play with {{team}}"
+  },
+  "options": {
+    "show": "Players, invite, leave",
+    "players": "Players",
+    "watching": "Watching"
+  },
+  "choose_category": {
+    "title_picker": "Pick a category for {{team}}",
+    "description_picker": "Only you can choose. They won't see the options, only what you pick.",
+    "description_picker_rotates": "Only you can choose; next turn it's somebody else. They won't see the options, only what you pick.",
+    "title_other": "{{name}} is picking a category",
+    "description_acting": "An opponent picks for you, somebody else each turn. After that you choose how hard the question gets.",
+    "description_other": "For {{team}}. Every turn somebody else picks.",
+    "picker_away": "{{name}} is not connected right now. When time runs out, the game picks."
+  }
 }

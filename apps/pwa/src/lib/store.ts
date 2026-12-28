@@ -1,5 +1,6 @@
 import {
   announce,
+  announceRematch,
   answerTurn,
   callTimeout,
   chooseCategory,
@@ -17,12 +18,15 @@ import {
   PACK_HASHES,
   setRoomLocked as setRoomLockedEvent,
   startGame,
+  teamOf,
+  turnPhase,
   withUsername,
   type CategoryId,
   type ContentPack,
   type Difficulty,
   type GameId,
   type GameMode,
+  type GameState,
   type Identity,
   type Locale,
   type PlayerId,
@@ -31,9 +35,11 @@ import {
   type QuizEventBody,
   type RulesConfig,
   type SignedEvent,
+  type Team,
   type TeamId,
 } from '@dohhh/engine';
 import {
+  buildTicket,
   checkTicket,
   createLocalTransport,
   discoverGame,
@@ -53,7 +59,7 @@ import { create } from 'zustand';
 import { i18n } from './i18n.js';
 import { loadPack, localeForHash } from './packs.js';
 import { findOwnSet } from './questionSets.js';
-import { navigate } from './router.js';
+import { enterGame, navigate } from './router.js';
 import { loadTurnServers } from './turn.js';
 
 const LAST_GAME_KEY = 'dohhh.lastGame.v1';
@@ -99,7 +105,38 @@ interface LastGame {
   readonly solo?: boolean;
   /** Which question pack the game uses. Absent in games saved by older builds. */
   readonly packHash?: string;
+  /** When it was last opened. Absent in games saved by older builds. */
+  readonly at?: number;
 }
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Whether there is a game to go back to, without connecting: `recent` is one
+ * from the last day, so most likely the one being played right now.
+ *
+ * Does not require a cached event log. That is only written once a connection
+ * has delivered real state, which a joiner may never have reached if it dropped
+ * early, and `resume()` reconnects regardless.
+ */
+export function savedGame(): 'recent' | 'old' | null {
+  try {
+    const raw = globalThis.localStorage?.getItem(LAST_GAME_KEY);
+    if (raw == null) return null;
+    const last = JSON.parse(raw) as Partial<LastGame>;
+    if (typeof last.gameId !== 'string') return null;
+    return Date.now() - (last.at ?? 0) < DAY_MS ? 'recent' : 'old';
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The teams a rematch starts with. Both sides of the hand-over compute this from
+ * the same finished game, so a position in it means the same team on every phone.
+ */
+const teamsForRematch = (state: GameState): Team[] =>
+  state.teams.filter((team) => state.scores[team.id] !== undefined && team.memberIds.length > 0);
 
 export interface AppState {
   readonly identity: Identity | null;
@@ -112,7 +149,10 @@ export interface AppState {
   readonly deviceLabel: string | null;
   /** True once persistent storage has failed and silently degraded to memory-only. */
   readonly storageDegraded: boolean;
-  /** UI language, and which question pack a *new* game deals from. A running game keeps its own. */
+  /**
+   * The language this player reads, questions included. A new game is created with
+   * this language's pack; what others read is up to their own setting.
+   */
   readonly locale: Locale;
 
   signUp: (username: string) => void;
@@ -134,9 +174,13 @@ export interface AppState {
   /** Give up on a join in progress, so a late answer cannot replace whatever comes next. */
   cancelJoin: () => void;
   resume: () => Promise<boolean>;
+  /** Out of the game, and back to the home screen. An unfinished game can still be resumed. */
   leave: () => void;
+  /** After a finished game: open the next one with the same teams, or join the one already open. */
+  playAgain: () => Promise<void>;
   dismissError: () => void;
 
+  /** Open a team, and sit in it when not on a team yet. */
   addTeam: (name: string) => void;
   sitWith: (teamId: TeamId) => void;
   leaveCurrentTeam: (teamId: TeamId) => void;
@@ -179,19 +223,33 @@ export const useApp = create<AppState>((set, get) => {
   );
 
   /**
+   * Become a player as soon as that is possible, and take the seat kept from the
+   * previous game, if any.
+   *
    * An announcement signed before `game/created` has arrived can sort ahead of
    * it, and the reducer then rejects it for good: it folds the log once, top to
-   * bottom. So wait for the game, however long that takes.
+   * bottom. So wait for the game, however long that takes. The same goes for a
+   * locked room: announce again once the host has opened it.
    */
-  const announceWhenReady = (session: GameSession, identity: Identity): void => {
-    if (session.readyToSign) {
-      session.commit(announce(session.log, identity));
-      return;
-    }
-    const unsubscribe = session.subscribe(() => {
-      if (!session.readyToSign) return;
-      unsubscribe();
-      session.commit(announce(session.log, identity));
+  const enter = (session: GameSession, identity: Identity, seat?: number): void => {
+    let mayAnnounce = true;
+    let keptSeat = seat;
+    session.subscribe(({ state }) => {
+      if (state === null || !session.readyToSign) return;
+      if (state.players[identity.id] === undefined) {
+        if (state.locked) mayAnnounce = true;
+        else if (mayAnnounce) {
+          mayAnnounce = false;
+          session.commit(announce(session.log, identity));
+        }
+        return;
+      }
+      if (keptSeat === undefined) return;
+      const team = state.teams[keptSeat];
+      keptSeat = undefined;
+      if (team !== undefined && state.phase === 'lobby' && teamOf(state, identity.id) === undefined) {
+        session.commit(joinTeamEvent(session.log, identity, team.id));
+      }
     });
   };
 
@@ -232,7 +290,7 @@ export const useApp = create<AppState>((set, get) => {
         }
       }
     });
-    store.set(LAST_GAME_KEY, JSON.stringify(last));
+    store.set(LAST_GAME_KEY, JSON.stringify({ ...last, at: Date.now() }));
     set({ session, snapshot: session.snapshot(), busy: null, error: null });
   };
 
@@ -365,8 +423,11 @@ export const useApp = create<AppState>((set, get) => {
     rules: Partial<RulesConfig>,
     solo: boolean,
     mode: GameMode = 'dohhh',
+    locale: Locale = get().locale,
+    /** Runs once the new game exists, while the current session is still up. */
+    beforeOpen?: (next: { gameId: GameId; joinCode: string }) => Promise<void>,
   ): Promise<{ session: GameSession; identity: Identity } | null> => {
-    const { identity, locale } = get();
+    const { identity } = get();
     if (identity === null) return null;
     const mine = begin();
     const pack = await loadPackOrExplain(locale);
@@ -381,15 +442,17 @@ export const useApp = create<AppState>((set, get) => {
       mode,
       makeLog: (id) => (log = new EventLog(id)),
     });
+    await beforeOpen?.({ gameId, joinCode });
     const last = { gameId, joinCode, packHash, ...(solo ? { solo } : {}) };
     const session = await open(mine, identity, pack, last, log?.events ?? []);
     return session === null ? null : { session, identity };
   };
 
-  const join = async (mine: number, ticket: JoinTicket): Promise<void> => {
+  const join = async (mine: number, ticket: JoinTicket, seat?: number): Promise<void> => {
     const identity = get().identity;
     if (identity === null) return;
-    // Play in the game's language, whatever this phone is set to. Refuse at the
+    set({ busy: i18n.t('join:joining'), error: null });
+    // Play with the game's pack, whatever language this phone shows it in. Refuse at the
     // door, with a readable reason, rather than desyncing on turn nine (R-11).
     const locale = localeForHash(ticket.packHash) ?? get().locale;
     const packHash = PACK_HASHES[locale];
@@ -403,8 +466,8 @@ export const useApp = create<AppState>((set, get) => {
     const { gameId, joinCode } = ticket;
     const session = await open(mine, identity, pack, { gameId, joinCode, packHash }, loadEvents(store, gameId));
     if (session === null) return;
-    announceWhenReady(session, identity);
-    navigate('/lobby');
+    enter(session, identity, seat);
+    enterGame();
   };
 
   return {
@@ -421,7 +484,9 @@ export const useApp = create<AppState>((set, get) => {
       const identity = createIdentity(username);
       saveIdentity(store, identity);
       set({ identity });
-      navigate('/');
+      // Whoever came in on a link gets to where it leads, not to the home screen
+      // with the invitation gone.
+      if (!/^#\/(join|sets)\b/.test(globalThis.location.hash)) navigate('/');
     },
 
     rename: (username) => {
@@ -451,7 +516,7 @@ export const useApp = create<AppState>((set, get) => {
     },
 
     host: async (name, rules, mode) => {
-      if ((await create(name, rules, false, mode)) !== null) navigate('/lobby');
+      if ((await create(name, rules, false, mode)) !== null) enterGame();
     },
 
     hostSolo: async (rules) => {
@@ -476,7 +541,7 @@ export const useApp = create<AppState>((set, get) => {
       }
       session.commit(announce(session.log, bot));
       session.commit(startGame(session.log, identity));
-      navigate('/play');
+      enterGame();
     },
 
     continueSolo: () => soloDealNow?.(),
@@ -538,8 +603,8 @@ export const useApp = create<AppState>((set, get) => {
           // the human's team, so a reload just mints a fresh one and carries
           // on exactly where the log left off.
           attachSoloBot(session, createIdentity('The House'));
-        } else if (session.state?.players[identity.id] === undefined) {
-          announceWhenReady(session, identity);
+        } else {
+          enter(session, identity);
         }
         return true;
       } catch {
@@ -548,15 +613,64 @@ export const useApp = create<AppState>((set, get) => {
     },
 
     leave: () => {
+      const { session, identity } = get();
+      const state = session?.state ?? null;
       begin();
       void teardown();
-      store.remove(LAST_GAME_KEY);
+      // Keep the way back while there is still something to go back to.
+      const over =
+        state === null || state.phase === 'finished' || state.bannedIds.includes(identity?.id ?? '');
+      if (over) store.remove(LAST_GAME_KEY);
       navigate('/');
+    },
+
+    playAgain: async () => {
+      const { session, identity } = get();
+      const state = session?.state ?? null;
+      if (session === null || state === null || identity === null || state.phase !== 'finished') return;
+      if (state.rules.minTeams === 1) return get().hostSolo(state.rules);
+      set({ busy: i18n.t('join:joining'), error: null });
+      const teams = teamsForRematch(state);
+      const mySeat = teams.findIndex((team) => team.memberIds.includes(identity.id));
+      const seat = mySeat === -1 ? undefined : mySeat;
+      if (state.rematch !== null) {
+        const { packHash } = state;
+        return join(begin(), buildTicket({ ...state.rematch, packHash }), seat);
+      }
+
+      const mode = state.quiz === null ? 'dohhh' : 'quiz';
+      const made = await create(
+        state.name,
+        state.rules,
+        false,
+        mode,
+        localeForHash(state.packHash),
+        async (next) => {
+          session.commit(announceRematch(session.log, identity, next));
+          // Sent at once, but closing the connection right behind it can lose it.
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        },
+      );
+      if (made === null) return;
+      for (const team of teams) made.session.commit(openTeam(made.session.log, identity, team.name));
+      // Whoever opens a pub quiz is its quiz master, who is not on a team.
+      if (mode === 'dohhh') enter(made.session, identity, seat);
+      enterGame();
     },
 
     dismissError: () => set({ error: null }),
 
-    addTeam: (name) => commit((session, identity) => openTeam(session.log, identity, name)),
+    addTeam: (name) => {
+      const { session, identity } = get();
+      if (session === null || identity === null) return;
+      const opened = openTeam(session.log, identity, name);
+      commit(() => opened);
+      const { state } = session;
+      if (opened.body.type !== 'team/created' || state === null) return;
+      const { teamId } = opened.body;
+      const seated = teamOf(state, identity.id) !== undefined || state.quiz?.masterId === identity.id;
+      if (!seated && state.teams.some((team) => team.id === teamId)) get().sitWith(teamId);
+    },
     sitWith: (teamId) => commit((session, identity) => joinTeamEvent(session.log, identity, teamId)),
     leaveCurrentTeam: (teamId) =>
       commit((session, identity) => leaveTeamEvent(session.log, identity, teamId)),
@@ -573,6 +687,7 @@ export const useApp = create<AppState>((set, get) => {
       commitTurnIndex(
         (session) => session.state?.turnIndex,
         (session, identity, turnIndex) => drawTurn(session.log, identity, turnIndex),
+        true,
       ),
     pickCategory: (categoryId) =>
       commitActiveTurn((session, identity, turnIndex) =>
@@ -587,7 +702,16 @@ export const useApp = create<AppState>((set, get) => {
         answerTurn(session.log, identity, turnIndex, chosenIndex),
       ),
     callTime: () =>
-      commitActiveTurn((session, identity, turnIndex) => callTimeout(session.log, identity, turnIndex)),
+      commitActiveTurn(
+        (session, identity, turnIndex) =>
+          callTimeout(
+            session.log,
+            identity,
+            turnIndex,
+            (session.state === null ? null : turnPhase(session.state)) ?? 'answer',
+          ),
+        true,
+      ),
 
     quiz: (body) => commit((session, identity) => makeEvent(session.log, identity, body)),
     chooseOwnSet: (set) => {
@@ -620,8 +744,23 @@ export const useApp = create<AppState>((set, get) => {
   function commit(build: (session: GameSession, identity: Identity) => SignedEvent): void {
     const { session, identity } = get();
     if (session === null || identity === null) return;
-    const result = session.commit(build(session, identity));
-    if (!result.accepted) reportRejection(result.reason);
+    send(session, identity, build(session, identity));
+  }
+
+  /**
+   * `quiet` is for what the app does by itself, on several phones at once: all but
+   * the first are refused, and that is not news to anyone.
+   */
+  function send(session: GameSession, identity: Identity, event: SignedEvent, quiet = false): void {
+    const result = session.commit(event);
+    if (!result.accepted) {
+      reportRejection(result.reason);
+      return;
+    }
+    const { state } = session;
+    if (quiet || state === null || !state.rejected.some(({ id }) => id === event.id)) return;
+    const outside = state.players[identity.id] === undefined && state.locked;
+    set({ error: i18n.t(outside ? 'common:errors.room_locked' : 'common:errors.too_late') });
   }
 
   /**
@@ -635,6 +774,7 @@ export const useApp = create<AppState>((set, get) => {
   function commitTurnIndex(
     pick: (session: GameSession) => number | undefined,
     build: (session: GameSession, identity: Identity, turnIndex: number) => SignedEvent,
+    quiet = false,
   ): void {
     const { session, identity } = get();
     if (session === null || identity === null) return;
@@ -643,14 +783,14 @@ export const useApp = create<AppState>((set, get) => {
       set({ error: i18n.t('common:errors.not_caught_up') });
       return;
     }
-    const result = session.commit(build(session, identity, turnIndex));
-    if (!result.accepted) reportRejection(result.reason);
+    send(session, identity, build(session, identity, turnIndex), quiet);
   }
 
   /** The turn-scoped actions that require an already-active turn (everything past dealing). */
   function commitActiveTurn(
     build: (session: GameSession, identity: Identity, turnIndex: number) => SignedEvent,
+    quiet = false,
   ): void {
-    commitTurnIndex((session) => session.state?.active?.turnIndex, build);
+    commitTurnIndex((session) => session.state?.active?.turnIndex, build, quiet);
   }
 });

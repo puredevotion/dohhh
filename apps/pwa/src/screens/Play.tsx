@@ -1,38 +1,50 @@
 import {
   activeQuestion,
+  actingTeam,
   canAnswer,
-  canChooseCategory,
   canChooseDifficulty,
   canDraw,
+  canJoinLate,
   categoryName,
+  currentTeamId,
   DIFFICULTY_ORDER,
   DIFFICULTY_TIERS,
   isActingPlayer,
   isBanned,
+  nextPicker,
   questionById,
   scoreboard,
   teamOf,
+  turnPhase,
   type CategoryId,
   type ContentPack,
   type Difficulty,
   type GameState,
   type Locale,
+  type PlayerId,
+  type TurnPhase,
   type TurnRecord,
 } from '@dohhh/engine';
+import type { SessionSnapshot } from '@dohhh/net';
 import { Button, Card, Chip, ProgressBar } from '@heroui/react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { localeForHash, usePack } from '../lib/packs.js';
+import { isConnected } from '../lib/presence.js';
 import { SOLO_DEAL_DELAY_MS, useApp } from '../lib/store.js';
 import {
   ConnectionPill,
   FormulaText,
   Notice,
+  PlayerTag,
   Screen,
   StalledWarning,
   TierBadge,
   useElapsed,
 } from '../ui/atoms.jsx';
+import { Invite, KickButton, LeaveGame } from '../ui/game.jsx';
+import { LanguageFlags } from '../ui/language.jsx';
 import { ErrorNotice, SyncWarnings } from '../ui/notices.jsx';
 
 export function Play(): ReactNode {
@@ -40,14 +52,7 @@ export function Play(): ReactNode {
   const { t: tc } = useTranslation('common');
   const snapshot = useApp((s) => s.snapshot);
   const identity = useApp((s) => s.identity);
-  const deal = useApp((s) => s.deal);
-  const pickCategory = useApp((s) => s.pickCategory);
-  const bet = useApp((s) => s.bet);
-  const answer = useApp((s) => s.answer);
-  const callTime = useApp((s) => s.callTime);
   const leave = useApp((s) => s.leave);
-  const locale = useApp((s) => s.locale);
-  // The game's own pack: the app's language may have changed since it started.
   const pack = useApp((s) => s.session?.pack);
 
   const state = snapshot?.state ?? null;
@@ -63,24 +68,53 @@ export function Play(): ReactNode {
       </Screen>
     );
   }
+  return <Table snapshot={snapshot} state={state} me={identity.id} gamePack={pack} />;
+}
 
-  const me = identity.id;
-  const rows = scoreboard(state);
-  const acting = rows.find((row) => row.isActing);
-  const myTeam = teamOf(state, me);
-  const iAmActing = isActingPlayer(state, me);
+function Table({
+  snapshot,
+  state,
+  me,
+  gamePack,
+}: {
+  snapshot: SessionSnapshot;
+  state: GameState;
+  me: PlayerId;
+  gamePack: ContentPack;
+}): ReactNode {
+  const { t } = useTranslation('play');
+  const deal = useApp((s) => s.deal);
+  const pickCategory = useApp((s) => s.pickCategory);
+  const bet = useApp((s) => s.bet);
+  const answer = useApp((s) => s.answer);
+  const callTime = useApp((s) => s.callTime);
+  const locale = useApp((s) => s.locale);
+  const pack = useOwnLanguage(gamePack);
+
+  const { active } = state;
+  const phase = turnPhase(state);
+  const clock = useTurnClock(state, phase);
+  useAutoDeal(state, me, deal);
+  useAutoTimeout(state, me, clock, callTime);
+
+  const acting = scoreboard(state).find((row) => row.isActing);
   const question = activeQuestion(state, pack);
-  const active = state.active;
-  const activeCategoryName = active?.categoryId == null ? undefined : categoryName(active.categoryId, locale);
   const lastTurn = state.history.at(-1) ?? null;
+  const pickerId = active === null ? nextPicker(state) : active.pickerId;
   // minTeams: 1 is only ever set by hostSolo - see rules.ts. A solo game has
   // no network at all (createLocalTransport), so a connection pill or a
   // "nobody's here" warning would just be misleading chrome, not signal.
   const solo = state.rules.minTeams === 1;
+  // With company there is no pause between turns, so the last answer stays up to
+  // be read until the next question takes its place (R-18).
+  const previous = !solo && lastTurn !== null && (
+    <Outcome record={lastTurn} state={state} gamePack={gamePack} pack={pack} />
+  );
 
   return (
     <Screen
-      title={acting === undefined ? state.name : t('title.team_to_play', { team: acting.team.name })}
+      banner={<TurnBanner state={state} me={me} pickerId={pickerId} phase={phase} clock={clock} onCallTime={callTime} />}
+      title={state.name}
       subtitle={
         state.suddenDeath
           ? t('subtitle.sudden_death')
@@ -116,52 +150,243 @@ export function Play(): ReactNode {
 
       <TurnAnnouncer state={state} lastTurn={lastTurn} actingTeamName={acting?.team.name ?? null} />
 
+      {teamOf(state, me) === undefined && <NoTeam state={state} me={me} />}
+
       <Scores state={state} me={me} />
 
-      {active === null ? (
-        <BetweenTurns
+      {phase === null && (
+        <>
+          {solo && lastTurn !== null && (
+            <Outcome record={lastTurn} state={state} gamePack={gamePack} pack={pack} />
+          )}
+          {solo && <SoloDealCountdown state={state} />}
+        </>
+      )}
+
+      {active !== null && phase === 'category' && (
+        <ChooseCategory
+          key={active.turnIndex}
           state={state}
           me={me}
-          lastTurn={lastTurn}
-          onDeal={deal}
-          canDealNow={canDraw(state, me)}
-          pack={pack}
-        />
-      ) : active.categoryId === null ? (
-        <ChooseCategory
-          state={state}
+          pickerId={pickerId}
+          pickerHere={pickerId === null || isConnected(snapshot, me, pickerId)}
           options={active.categoryOptions}
-          canChoose={canChooseCategory(state, me)}
           onPick={pickCategory}
-          onTimeout={callTime}
           locale={locale}
-        />
-      ) : question === null ? (
-        <ChooseTier
-          state={state}
-          canChoose={canChooseDifficulty(state, me)}
-          categoryName={activeCategoryName ?? active.categoryId}
-          onPick={bet}
-          onTimeout={callTime}
-        />
-      ) : (
-        <LiveQuestion
-          state={state}
-          canAnswerNow={canAnswer(state, me)}
-          iAmActing={iAmActing}
-          prompt={question.question.prompt}
-          options={question.options}
-          repeat={active.repeat}
-          categoryName={activeCategoryName ?? active.categoryId}
-          difficulty={active.difficulty ?? 'bscba'}
-          onAnswer={answer}
-          onTimeout={callTime}
-          amOpponent={!iAmActing}
         />
       )}
 
-      {myTeam === undefined && <Notice>{t('watching_notice')}</Notice>}
+      {active !== null && phase === 'difficulty' && (
+        <ChooseTier
+          key={active.turnIndex}
+          canChoose={canChooseDifficulty(state, me)}
+          teamName={acting?.team.name ?? ''}
+          categoryName={categoryName(active.categoryId ?? '', locale)}
+          onPick={bet}
+        />
+      )}
+
+      {active !== null && question !== null && (
+        <LiveQuestion
+          key={active.turnIndex}
+          state={state}
+          canAnswerNow={canAnswer(state, me)}
+          iAmActing={isActingPlayer(state, me)}
+          prompt={question.question.prompt}
+          options={question.options}
+          repeat={active.repeat}
+          categoryName={categoryName(active.categoryId ?? '', locale)}
+          difficulty={active.difficulty ?? 'bscba'}
+          onAnswer={answer}
+        />
+      )}
+
+      {phase !== 'answer' && previous}
+
+      <GameOptions state={state} me={me} solo={solo} />
     </Screen>
+  );
+}
+
+/** The game's questions in this player's language. The game's own until that has loaded. */
+function useOwnLanguage(gamePack: ContentPack): ContentPack {
+  const locale = useApp((s) => s.locale);
+  const gameLocale = useApp((s) => localeForHash(s.session?.packHash ?? ''));
+  const translate = gameLocale !== undefined && gameLocale !== locale;
+  const own = usePack(translate ? locale : undefined);
+  return translate ? (own ?? gamePack) : gamePack;
+}
+
+/**
+ * Always in view: what this player has to do now, and how long there is. It says
+ * something different to everyone at the table, because "Reds to play" left each
+ * of them to work out what that meant for them.
+ */
+function TurnBanner({
+  state,
+  me,
+  pickerId,
+  phase,
+  clock,
+  onCallTime,
+}: {
+  state: GameState;
+  me: PlayerId;
+  pickerId: PlayerId | null;
+  phase: TurnPhase | null;
+  clock: Clock | null;
+  onCallTime: () => void;
+}): ReactNode {
+  const { t } = useTranslation('play');
+  const team = actingTeam(state);
+  const acting = isActingPlayer(state, me);
+  const solo = state.rules.minTeams === 1;
+  const values = {
+    team: team?.name ?? '',
+    name: (pickerId === null ? undefined : state.players[pickerId]?.username) ?? t('someone'),
+    // "Jouw beurt" for a team of one, "Jullie beurt" for more.
+    count: team?.memberIds.length ?? 1,
+  };
+  const picking = phase === null || phase === 'category';
+  const myMove = picking ? pickerId === me : acting;
+  const line = solo
+    ? t(`role.solo_${phase ?? 'between'}`)
+    : t(`role.${picking ? 'category' : phase}_${picking && pickerId === me ? 'picker' : acting ? 'acting' : 'watching'}`, values);
+  const tier = DIFFICULTY_TIERS[state.active?.difficulty ?? 'bscba'];
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center justify-between gap-3">
+        <p
+          data-testid="role"
+          className={`min-w-0 text-base font-semibold leading-snug ${myMove ? 'text-accent' : ''}`}
+        >
+          {line}
+        </p>
+        <LanguageFlags />
+      </div>
+      {clock !== null && <TimeBar clock={clock} />}
+      {/* A few seconds' grace: every phone keeps its own clock, and by then one of
+          them has normally moved the game on already. */}
+      {clock !== null && clock.remaining < -3_000 && teamOf(state, me) !== undefined && (
+        <div className="flex flex-col gap-1">
+          <Button variant="secondary" size="sm" fullWidth onPress={onCallTime}>
+            {t(phase === 'category' ? 'time_up.pick' : 'time_up.end')}
+          </Button>
+          <p className="text-center text-xs text-muted">
+            {t(phase === 'category' ? 'time_up.pick_note' : 'time_up.end_note', {
+              team: values.team,
+              penalty: tier.penalty,
+            })}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TimeBar({ clock }: { clock: Clock }): ReactNode {
+  const { t } = useTranslation('play');
+  const lowTimeMessage = useLowTimeAnnouncement(clock.remaining, clock.key);
+  const fraction = Math.max(0, Math.min(1, clock.remaining / clock.duration));
+  return (
+    <div className="flex items-center gap-3">
+      <ProgressBar value={Math.round(fraction * 100)} aria-hidden size="sm" className="flex-1">
+        <ProgressBar.Track>
+          <ProgressBar.Fill
+            style={{
+              width: `${fraction * 100}%`,
+              backgroundColor: timeoutBarColor(fraction),
+              transition: 'width 200ms linear, background-color 200ms linear',
+            }}
+          />
+        </ProgressBar.Track>
+      </ProgressBar>
+      <span
+        role="timer"
+        className={`font-mono text-sm tabular-nums ${clock.remaining <= 10_000 ? 'text-danger-text' : 'text-muted'}`}
+      >
+        {t('seconds', { seconds: Math.max(0, Math.ceil(clock.remaining / 1000)) })}
+      </span>
+      <span aria-live="assertive" role="status" className="sr-only">
+        {lowTimeMessage}
+      </span>
+    </div>
+  );
+}
+
+/** Watching, and if the rules allow it, a way in: an existing team, never a new one (R-9). */
+function NoTeam({ state, me }: { state: GameState; me: PlayerId }): ReactNode {
+  const { t } = useTranslation('play');
+  const sitWith = useApp((s) => s.sitWith);
+  if (state.players[me] === undefined && state.locked) {
+    return <Notice tone="warn">{t('lobby:closed')}</Notice>;
+  }
+  if (!canJoinLate(state, me)) return <Notice>{t('watching_notice')}</Notice>;
+  return (
+    <Card>
+      <Card.Header>
+        <Card.Title>{t('late_join.title')}</Card.Title>
+        <Card.Description>{t('late_join.description')}</Card.Description>
+      </Card.Header>
+      <Card.Content className="flex flex-col gap-2">
+        {state.teams
+          .filter((team) => state.scores[team.id] !== undefined)
+          .map((team) => (
+            <Button key={team.id} variant="secondary" fullWidth onPress={() => sitWith(team.id)}>
+              {t('late_join.join', { team: team.name })}
+            </Button>
+          ))}
+      </Card.Content>
+    </Card>
+  );
+}
+
+/** Everything that is not the turn: who is on which team, letting someone in, going home. */
+function GameOptions({ state, me, solo }: { state: GameState; me: PlayerId; solo: boolean }): ReactNode {
+  const { t } = useTranslation('play');
+  const [open, setOpen] = useState(false);
+  if (solo) return <LeaveGame />;
+  if (!open) {
+    return (
+      <Button variant="ghost" fullWidth onPress={() => setOpen(true)}>
+        {t('options.show')}
+      </Button>
+    );
+  }
+  const spectators = state.spectatorIds;
+  const row = (id: PlayerId): ReactNode => (
+    <div key={id} className="flex items-center justify-between gap-2">
+      <PlayerTag id={id} username={state.players[id]?.username ?? t('someone')} />
+      {state.hostId === me && id !== me && <KickButton playerId={id} />}
+    </div>
+  );
+  return (
+    <>
+      <Card variant="secondary">
+        <Card.Header>
+          <Card.Title className="text-base">{t('options.players')}</Card.Title>
+        </Card.Header>
+        <Card.Content className="flex flex-col gap-3 text-sm">
+          {state.teams
+            .filter((team) => team.memberIds.length > 0)
+            .map((team) => (
+              <div key={team.id} className="flex flex-col gap-1">
+                <span className="text-xs text-muted">{team.name}</span>
+                {team.memberIds.map(row)}
+              </div>
+            ))}
+          {spectators.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <span className="text-xs text-muted">{t('options.watching')}</span>
+              {spectators.map(row)}
+            </div>
+          )}
+        </Card.Content>
+      </Card>
+      <Invite state={state} />
+      <LeaveGame />
+    </>
   );
 }
 
@@ -303,68 +528,6 @@ function Scores({ state, me }: { state: GameState; me: string }): ReactNode {
 }
 
 /**
- * The gap between turns, which is also where the last answer is explained.
- *
- * The engine has no "reveal" phase: a resolved turn simply has no active
- * question. So this panel does double duty, and the explanation is here rather
- * than in a modal because the point is for the whole table to read it (R-18).
- */
-function BetweenTurns({
-  state,
-  me,
-  lastTurn,
-  onDeal,
-  canDealNow,
-  pack,
-}: {
-  state: GameState;
-  me: string;
-  lastTurn: TurnRecord | null;
-  onDeal: () => void;
-  canDealNow: boolean;
-  pack: ContentPack;
-}): ReactNode {
-  const { t } = useTranslation('play');
-  const actingTeam = scoreboard(state).find((row) => row.isActing)?.team;
-
-  return (
-    <div className="flex flex-col gap-4">
-      {lastTurn !== null && <Outcome record={lastTurn} state={state} pack={pack} />}
-
-      <Card>
-        <Card.Header>
-          <Card.Title>
-            {t('between_turns.title', { team: actingTeam?.name ?? t('between_turns.next_team') })}
-          </Card.Title>
-          <Card.Description>
-            {canDealNow
-              ? t('between_turns.description_can_deal')
-              : state.rules.minTeams === 1
-                ? t('between_turns.description_solo_dealing')
-                : t('between_turns.description_opponent_dealing')}
-          </Card.Description>
-        </Card.Header>
-        {canDealNow && (
-          <Card.Footer>
-            <Button variant="primary" size="lg" fullWidth onPress={onDeal}>
-              {t('between_turns.deal_button')}
-            </Button>
-          </Card.Footer>
-        )}
-      </Card>
-
-      {!canDealNow && isActingPlayer(state, me) && (
-        state.rules.minTeams === 1 ? (
-          <SoloDealCountdown state={state} />
-        ) : (
-          <p className="text-center text-sm text-muted">{t('between_turns.waiting_for_opponents')}</p>
-        )
-      )}
-    </div>
-  );
-}
-
-/**
  * The solo dealer's between-turns pause, visible rather than silent: a
  * countdown so it's clear something is about to happen (not stuck), and a
  * "Continue" button because the outcome card above is worth reading once,
@@ -391,14 +554,21 @@ function SoloDealCountdown({ state }: { state: GameState }): ReactNode {
 function Outcome({
   record,
   state,
+  gamePack,
   pack,
 }: {
   record: TurnRecord;
   state: GameState;
+  /** The pack the record was made with. */
+  gamePack: ContentPack;
+  /** The pack this player reads. */
   pack: ContentPack;
 }): ReactNode {
   const { t } = useTranslation('play');
   const question = questionById(pack, record.questionId);
+  // The record holds the text in the game's language; both packs have the options in the same order.
+  const chosen = questionById(gamePack, record.questionId)?.options.indexOf(record.chosenText ?? '') ?? -1;
+  const chosenText = question?.options[chosen] ?? record.chosenText;
   const team = state.teams.find((team) => team.id === record.teamId);
   const correctText = question?.options[question.answer];
   const outcome = record.timedOut
@@ -426,7 +596,7 @@ function Outcome({
           <p className="text-default-foreground">
             <FormulaText text={question.prompt} />
           </p>
-          {record.chosenText !== null && (
+          {chosenText !== null && (
             <p>
               <span className="text-muted">
                 {record.correct ? t('outcome.answered') : t('outcome.they_said')}
@@ -434,7 +604,7 @@ function Outcome({
               <span
                 className={`font-medium ${record.correct ? 'text-success' : 'text-danger-text'}`}
               >
-                <FormulaText text={record.chosenText} />
+                <FormulaText text={chosenText} />
               </span>
             </p>
           )}
@@ -456,130 +626,119 @@ function Outcome({
 }
 
 /**
- * Three categories, picked from the bag, offered to whoever is dealing.
- * Nothing here is a bet - the acting team learns which one only once someone
- * off their own team commits to it (R-10).
+ * Three categories, picked from the bag, offered to one player off the acting
+ * team (R-10). Everybody else reads who that is, and gets no buttons.
  */
 function ChooseCategory({
   state,
+  me,
+  pickerId,
+  pickerHere,
   options,
-  canChoose,
   onPick,
-  onTimeout,
   locale,
 }: {
   state: GameState;
+  me: PlayerId;
+  pickerId: PlayerId | null;
+  pickerHere: boolean;
   options: readonly CategoryId[];
-  canChoose: boolean;
   locale: Locale;
   onPick: (categoryId: CategoryId) => void;
-  onTimeout: () => void;
 }): ReactNode {
   const { t } = useTranslation('play');
-  const turnIndex = state.active?.turnIndex ?? -1;
-  const picked = useRef<number | null>(null);
   const [pending, setPending] = useState(false);
-  if (picked.current !== turnIndex) {
-    picked.current = null;
-    if (pending) setPending(false);
-  }
+  const team = actingTeam(state);
+  // Solo: the local dealer picks at once.
+  if (pickerId === null) return null;
+  const values = {
+    team: team?.name ?? '',
+    name: state.players[pickerId]?.username ?? t('someone'),
+    count: team?.memberIds.length ?? 1,
+  };
 
-  return (
-    <div className="flex flex-col gap-4">
+  if (pickerId !== me) {
+    return (
       <Card>
         <Card.Header>
-          <Card.Title>{t('choose_category.title')}</Card.Title>
+          <Card.Title>{t('choose_category.title_other', values)}</Card.Title>
           <Card.Description>
-            {canChoose
-              ? t('choose_category.description_can_choose')
-              : state.rules.minTeams === 1
-                ? t('choose_category.description_solo_revealing')
-                : t('choose_category.description_opponent_choosing')}
+            {isActingPlayer(state, me)
+              ? t('choose_category.description_acting', values)
+              : t('choose_category.description_other', values)}
           </Card.Description>
         </Card.Header>
+        {!pickerHere && (
+          <Card.Content>
+            <p className="text-sm text-warning">{t('choose_category.picker_away', values)}</p>
+          </Card.Content>
+        )}
       </Card>
+    );
+  }
 
-      <PhaseTimer
-        turnPhaseKey={`${state.gameId}:${turnIndex}:category`}
-        durationMs={DIFFICULTY_TIERS.bscba.timeoutMs}
-        state={state}
-        onTimeout={onTimeout}
-      />
-
-      {canChoose && (
-        <div className="flex flex-col gap-3">
-          {options.map((categoryId) => {
-            const label = categoryName(categoryId, locale);
-            return (
-              <button
-                key={categoryId}
-                type="button"
-                disabled={pending}
-                onClick={() => {
-                  if (picked.current === turnIndex) return;
-                  picked.current = turnIndex;
-                  setPending(true);
-                  onPick(categoryId);
-                }}
-                className="no-select rounded-2xl border border-border/40 px-4 py-4 text-left transition hover:border-accent/60 hover:bg-accent/5 disabled:cursor-default disabled:opacity-60"
-              >
-                <span className="font-medium">{label}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
+  const others = state.teams.filter((t2) => t2.id !== team?.id).flatMap((t2) => t2.memberIds).length;
+  return (
+    <div className="flex flex-col gap-3">
+      <div>
+        <h2 className="text-lg font-semibold">{t('choose_category.title_picker', values)}</h2>
+        <p className="mt-1 text-sm text-muted">
+          {others > 1
+            ? t('choose_category.description_picker_rotates')
+            : t('choose_category.description_picker')}
+        </p>
+      </div>
+      {options.map((categoryId) => (
+        <button
+          key={categoryId}
+          type="button"
+          disabled={pending}
+          onClick={() => {
+            if (pending) return;
+            setPending(true);
+            onPick(categoryId);
+          }}
+          className="no-select rounded-2xl border border-accent/50 bg-accent/5 px-4 py-4 text-left transition hover:border-accent hover:bg-accent/10 disabled:cursor-default disabled:opacity-60"
+        >
+          <span className="font-medium">{categoryName(categoryId, locale)}</span>
+        </button>
+      ))}
     </div>
   );
 }
 
 function ChooseTier({
-  state,
   canChoose,
+  teamName,
   categoryName,
   onPick,
-  onTimeout,
 }: {
-  state: GameState;
   canChoose: boolean;
+  teamName: string;
   categoryName: string;
   onPick: (difficulty: Difficulty) => void;
-  onTimeout: () => void;
 }): ReactNode {
   const { t } = useTranslation('play');
   const { t: tc } = useTranslation('common');
-  const turnIndex = state.active?.turnIndex ?? -1;
-  const picked = useRef<number | null>(null);
   const [pending, setPending] = useState(false);
-  if (picked.current !== turnIndex) {
-    picked.current = null;
-    if (pending) setPending(false);
-  }
 
   return (
     <div className="flex flex-col gap-4">
       <Card>
         <Card.Header>
-          <Card.Description>{t('choose_tier.your_category_is')}</Card.Description>
+          <Card.Description>
+            {canChoose ? t('choose_tier.your_category_is') : t('choose_tier.their_category_is', { team: teamName })}
+          </Card.Description>
           <Card.Title className="text-2xl">{categoryName}</Card.Title>
         </Card.Header>
         <Card.Content>
           <p className="text-sm text-muted">
             {canChoose
               ? t('choose_tier.betting_question')
-              : t('choose_tier.waiting_for_team', {
-                  team: scoreboard(state).find((row) => row.isActing)?.team.name ?? t('choose_tier.waiting_for_them'),
-                })}
+              : t('choose_tier.waiting_for_team', { team: teamName })}
           </p>
         </Card.Content>
       </Card>
-
-      <PhaseTimer
-        turnPhaseKey={`${state.gameId}:${turnIndex}:tier`}
-        durationMs={DIFFICULTY_TIERS.bscba.timeoutMs}
-        state={state}
-        onTimeout={onTimeout}
-      />
 
       {canChoose && (
         <div className="flex flex-col gap-3">
@@ -591,8 +750,7 @@ function ChooseTier({
                 type="button"
                 disabled={pending}
                 onClick={() => {
-                  if (picked.current === turnIndex) return;
-                  picked.current = turnIndex;
+                  if (pending) return;
                   setPending(true);
                   onPick(difficulty);
                 }}
@@ -670,8 +828,6 @@ function LiveQuestion({
   categoryName,
   difficulty,
   onAnswer,
-  onTimeout,
-  amOpponent,
 }: {
   state: GameState;
   canAnswerNow: boolean;
@@ -682,66 +838,21 @@ function LiveQuestion({
   categoryName: string;
   difficulty: Difficulty;
   onAnswer: (index: number) => void;
-  onTimeout: () => void;
-  amOpponent: boolean;
 }): ReactNode {
   const { t } = useTranslation('play');
-  const turnKey = `${state.gameId}:${state.active?.turnIndex ?? -1}:answer:${difficulty}`;
-  const remaining = useCountdown(turnKey, DIFFICULTY_TIERS[difficulty].timeoutMs);
-  const lowTimeMessage = useLowTimeAnnouncement(remaining, turnKey);
   const nominated = state.active?.nominatedId;
   const nominatedName = nominated == null ? null : state.players[nominated]?.username ?? null;
 
-  // Opponents call time, not the team on the clock, and they stagger by a
-  // deterministic offset so five devices do not all fire the same event at
-  // once. Solo has no opponents at all - the acting player is the only
-  // human in the game - so it must be able to time itself out too, or a
-  // missed answer just hangs forever with nobody else there to call it.
-  const solo = state.rules.minTeams === 1;
-  useAutoTimeout({ enabled: solo || amOpponent, remaining, state, onTimeout });
-
-  // canAnswerNow only flips false once the store's own re-render lands, which
-  // is a real gap on mobile browsers that can fire duplicate touch+click
-  // events within one synchronous tick - disabling immediately on the first
-  // tap, independent of that round trip, is what actually closes it.
-  const turnIndex = state.active?.turnIndex ?? -1;
-  const answered = useRef<number | null>(null);
+  // `canAnswerNow` only flips once the store re-renders, and mobile browsers can
+  // fire touch and click within one tick: the first tap has to close the door.
   const [pending, setPending] = useState(false);
-  if (answered.current !== turnIndex) {
-    answered.current = null;
-    if (pending) setPending(false);
-  }
   const locked = pending || !canAnswerNow;
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between gap-3">
+      <div>
         <TierBadge difficulty={difficulty} />
-        <span
-          className={`font-mono text-sm tabular-nums ${remaining <= 10_000 ? 'text-danger-text' : 'text-muted'}`}
-        >
-          {Math.max(0, Math.ceil(remaining / 1000))}s
-        </span>
-        <span aria-live="assertive" role="status" className="sr-only">
-          {lowTimeMessage}
-        </span>
       </div>
-
-      <ProgressBar
-        value={Math.round((remaining / DIFFICULTY_TIERS[difficulty].timeoutMs) * 100)}
-        aria-hidden
-        size="sm"
-      >
-        <ProgressBar.Track>
-          <ProgressBar.Fill
-            style={{
-              width: `${Math.max(0, Math.min(100, (remaining / DIFFICULTY_TIERS[difficulty].timeoutMs) * 100))}%`,
-              backgroundColor: timeoutBarColor(remaining / DIFFICULTY_TIERS[difficulty].timeoutMs),
-              transition: 'width 200ms linear, background-color 200ms linear',
-            }}
-          />
-        </ProgressBar.Track>
-      </ProgressBar>
 
       <Card>
         <Card.Header>
@@ -760,8 +871,7 @@ function LiveQuestion({
               type="button"
               disabled={locked}
               onClick={() => {
-                if (answered.current === turnIndex) return;
-                answered.current = turnIndex;
+                if (pending) return;
                 setPending(true);
                 onAnswer(index);
               }}
@@ -788,67 +898,70 @@ function LiveQuestion({
       {!iAmActing && (
         <p className="text-center text-sm text-muted">{t('live_question.opponent_note')}</p>
       )}
-
-      <CallTimeButton onPress={onTimeout} />
     </div>
   );
 }
 
-/** Any peer may call time (R-3) - a stuck turn should never need to wait out a stagger nobody's device is running. */
-function CallTimeButton({ onPress }: { onPress: () => void }): ReactNode {
-  const { t } = useTranslation('play');
-  return (
-    <Button variant="ghost" size="sm" fullWidth onPress={onPress}>
-      {t('call_time_button')}
-    </Button>
-  );
+interface Clock {
+  readonly key: string;
+  readonly duration: number;
+  /** Goes below zero once time is up. */
+  readonly remaining: number;
+}
+
+/** The clock of whatever the turn is waiting for. Null between turns. */
+function useTurnClock(state: GameState, phase: TurnPhase | null): Clock | null {
+  const difficulty = state.active?.difficulty ?? 'bscba';
+  const duration = DIFFICULTY_TIERS[difficulty].timeoutMs;
+  const key = phase === null ? null : `${state.gameId}:${state.turnIndex}:${phase}`;
+  const remaining = useCountdown(key, duration);
+  return key === null ? null : { key, duration, remaining };
+}
+
+/** Players on another team, in an order every phone agrees on. */
+const opponents = (state: GameState): PlayerId[] =>
+  state.teams
+    .filter((team) => team.id !== currentTeamId(state))
+    .flatMap((team) => team.memberIds)
+    .sort();
+
+/**
+ * Deals the next question without anyone having to press for it, from the phone
+ * of whoever picks the category. If that phone is gone, the next one does it.
+ */
+function useAutoDeal(state: GameState, me: PlayerId, onDeal: () => void): void {
+  const mayDeal = canDraw(state, me);
+  const delay = nextPicker(state) === me ? 400 : 5_000 + opponents(state).indexOf(me) * 1_000;
+  useEffect(() => {
+    if (!mayDeal) return;
+    const id = setTimeout(onDeal, delay);
+    return () => clearTimeout(id);
+  }, [mayDeal, state.turnIndex, delay, onDeal]);
 }
 
 /**
- * The category-pick and difficulty-pick phases used to have no timer or
- * timeout path at all: an opponent who walks away mid-pick left the whole
- * table stuck with no countdown and no way out. This gives them the same
- * "doing nothing still costs the cheapest tier" treatment the reducer
- * already applies to a timeout with no difficulty chosen yet (turn/timeout
- * defaults to bscba - see reducer.ts), rather than leaving these two
- * phases exempt from having a clock at all.
+ * Ends the phase when its clock runs out, so a walked-away player cannot leave
+ * the whole table stuck (R-3). Every phone at the table would do it, so they go
+ * one after the other and the first one usually makes the rest unnecessary. The
+ * acting team's own phones come last: in solo, or once the others have dropped,
+ * they are the only ones left to do it.
  */
-function PhaseTimer({
-  turnPhaseKey,
-  durationMs,
-  state,
-  onTimeout,
-}: {
-  turnPhaseKey: string;
-  durationMs: number;
-  state: GameState;
-  onTimeout: () => void;
-}): ReactNode {
-  const { t } = useTranslation('play');
-  const remaining = useCountdown(turnPhaseKey, durationMs);
-  const lowTimeMessage = useLowTimeAnnouncement(remaining, turnPhaseKey);
-  const me = useApp((s) => s.identity?.id ?? '');
-  const amOpponent = !isActingPlayer(state, me);
-  // Same reasoning as LiveQuestion: solo has no opponent to call time, so
-  // the acting (and only) player has to be able to time itself out.
-  const solo = state.rules.minTeams === 1;
-  useAutoTimeout({ enabled: solo || amOpponent, remaining, state, onTimeout });
-
-  return (
-    <div className="flex items-center justify-between gap-3">
-      <span
-        className={`font-mono text-sm tabular-nums ${remaining <= 10_000 ? 'text-danger-text' : 'text-muted'}`}
-      >
-        {t('phase_timer.seconds_to_decide', { seconds: Math.max(0, Math.ceil(remaining / 1000)) })}
-      </span>
-      <span aria-live="assertive" role="status" className="sr-only">
-        {lowTimeMessage}
-      </span>
-      <Button variant="ghost" size="sm" onPress={onTimeout}>
-        {t('phase_timer.call_time')}
-      </Button>
-    </div>
-  );
+function useAutoTimeout(
+  state: GameState,
+  me: PlayerId,
+  clock: Clock | null,
+  onTimeout: () => void,
+): void {
+  const others = opponents(state);
+  const place = others.indexOf(me);
+  const delay = place !== -1 ? place * 600 : others.length === 0 ? 0 : 5_000;
+  const enabled = clock !== null && clock.remaining <= 0 && teamOf(state, me) !== undefined;
+  const key = clock?.key;
+  useEffect(() => {
+    if (!enabled) return;
+    const id = setTimeout(onTimeout, delay);
+    return () => clearTimeout(id);
+  }, [enabled, key, delay, onTimeout]);
 }
 
 /**
@@ -864,18 +977,21 @@ function PhaseTimer({
  * why the timeout is an event any peer proposes rather than a deadline
  * everyone computes.
  */
-function useCountdown(key: string, durationMs: number): number {
-  const started = useRef<{ key: string; at: number }>({ key, at: readOrStampTurnStart(key) });
+function useCountdown(key: string | null, durationMs: number): number {
+  const started = useRef<{ key: string; at: number } | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
-  if (started.current.key !== key) started.current = { key, at: readOrStampTurnStart(key) };
+  if (key === null) started.current = null;
+  else if (started.current?.key !== key) started.current = { key, at: readOrStampTurnStart(key) };
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(id);
   }, []);
 
-  return Math.max(0, started.current.at + durationMs - now);
+  if (started.current === null) return durationMs;
+  // `now` lags a little behind a clock that has only just started.
+  return Math.min(durationMs, started.current.at + durationMs - now);
 }
 
 const TURN_START_KEY = 'dohhh.turnStart.v1';
@@ -913,34 +1029,4 @@ function useLowTimeAnnouncement(remaining: number, key: string): string {
   if (announcedFor.current === key) return '';
   announcedFor.current = key;
   return t('low_time_announcement');
-}
-
-function useAutoTimeout({
-  enabled,
-  remaining,
-  state,
-  onTimeout,
-}: {
-  enabled: boolean;
-  remaining: number;
-  state: GameState;
-  onTimeout: () => void;
-}): void {
-  const fired = useRef<number | null>(null);
-  const turnIndex = state.active?.turnIndex ?? -1;
-  const stagger = useMemo(() => {
-    const me = useApp.getState().identity?.id ?? '';
-    const opponents = Object.keys(state.players)
-      .filter((id) => !isActingPlayer(state, id))
-      .sort();
-    return Math.max(0, opponents.indexOf(me)) * 600;
-  }, [state]);
-
-  useEffect(() => {
-    if (!enabled || remaining > 0 || turnIndex < 0) return;
-    if (fired.current === turnIndex) return;
-    fired.current = turnIndex;
-    const id = setTimeout(onTimeout, stagger);
-    return () => clearTimeout(id);
-  }, [enabled, remaining, turnIndex, stagger, onTimeout]);
 }

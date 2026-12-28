@@ -29,6 +29,15 @@ export function navigate(path: string, params?: Record<string, string>): void {
   globalThis.location.hash = next;
 }
 
+/**
+ * Go into the game, dropping the screen that led there from the history. The
+ * phone's back button would otherwise return to the scanner while still in the
+ * game, which looks like having to scan again.
+ */
+export function enterGame(): void {
+  if (globalThis.location.hash !== '#/lobby') globalThis.location.replace('#/lobby');
+}
+
 export function useRoute(): Route {
   const [route, setRoute] = useState<Route>(() => parseHash(globalThis.location?.hash ?? ''));
   useEffect(() => {

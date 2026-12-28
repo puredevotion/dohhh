@@ -4,20 +4,34 @@ import { Chip, Typography } from '@heroui/react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { LanguageFlags } from './language.jsx';
+
 /** Page frame. Every screen is a single column that fits a phone in one hand. */
 export function Screen({
   title,
   subtitle,
   children,
   aside,
+  banner,
 }: {
   title?: string;
   subtitle?: string;
   children: ReactNode;
   aside?: ReactNode;
+  /** Stays at the top while the rest scrolls. Brings its own language switch. */
+  banner?: ReactNode;
 }): ReactNode {
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col gap-5 px-5 pb-44 pt-[max(1.25rem,env(safe-area-inset-top))]">
+    <main
+      className={`mx-auto flex min-h-dvh w-full max-w-md flex-col gap-5 px-5 pb-44 ${
+        banner === undefined ? 'pt-[max(1.25rem,env(safe-area-inset-top))]' : ''
+      }`}
+    >
+      {banner !== undefined && (
+        <div className="sticky top-0 z-20 -mx-5 border-b border-border/40 bg-background/95 px-5 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] backdrop-blur">
+          {banner}
+        </div>
+      )}
       {(title !== undefined || aside !== undefined) && (
         <header className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -32,7 +46,10 @@ export function Screen({
               </Typography.Paragraph>
             )}
           </div>
-          {aside}
+          <div className="flex shrink-0 items-center gap-3">
+            {aside}
+            {banner === undefined && <LanguageFlags />}
+          </div>
         </header>
       )}
       {children}

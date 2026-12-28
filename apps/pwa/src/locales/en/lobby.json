@@ -1,5 +1,4 @@
 {
-  "waiting_for_game": "Waiting for the game to arrive from the other devices. If nothing happens, the code may be wrong or you may be on a different network.",
   "removed": "The host removed you from this game. You can still start or join a different one.",
   "hosting_you": "You are hosting",
   "hosting_other": "Hosted by {{name}}",
@@ -7,16 +6,18 @@
   "dismiss": "Dismiss",
   "diverged": "This device disagrees with another about what has happened in this game. That should not be possible; restart the game rather than playing on.",
   "peer_version_mismatch": "Another device in this room is running a different version of Dohhh or a different question pack. It has been ignored rather than risking a mismatched game - update every device to the same version.",
-  "confusable_names": "{{a}} and {{b}} have names that look identical at a glance - worth checking who's actually who before the game gets going.",
+  "confusable_names": "{{a}} and {{b}}: these names look the same. If one is somebody who came back as a new player, the host can remove the old one.",
   "someone": "Someone",
   "mesh_warning": "{{count}} devices connected. Every device connects to every other, so this has been tested to about eight. Expect it to get slow.",
   "invite": {
     "title": "Invite",
-    "description": "Have them point a camera at this, or read the words out."
+    "description": "Have them point a camera at this, or read the words out.",
+    "show": "Invite others",
+    "hide": "Hide"
   },
   "teams": {
     "title": "Teams",
-    "description": "Any number per team. Join one, or switch - joining another moves you off the last one.",
+    "description": "Any number per team. You can still switch until the game starts.",
     "none_yet": "No teams yet. Make the first one.",
     "you": "You",
     "leave": "Leave",
@@ -24,7 +25,10 @@
     "empty": "empty",
     "name_placeholder": "Team name",
     "name_label": "New team name",
-    "add": "Add"
+    "add": "Create",
+    "title_choose": "Choose your team",
+    "new": "Another team",
+    "new_and_join": "Or make a new team. You'll be on it right away."
   },
   "spectators": {
     "title": "Not on a team yet"
@@ -51,15 +55,15 @@
     "open_chip": "Open"
   },
   "start": {
-    "pick_team": "Pick a team, then wait for the host.",
-    "ready_waiting": "Ready. Waiting for the host to start.",
+    "pick_team": "Choose a team above.",
+    "ready_waiting": "You're on {{team}}. {{host}} starts the game.",
     "start_game": "Start the game",
-    "leave_game": "Leave game",
     "blocked": {
       "started": "The game has already started.",
       "not-host": "Only the host can start the game.",
       "needs-teams": "Needs {{needed}} teams with at least one player each - {{staffed}} so far."
-    }
+    },
+    "master_waiting": "You're the quiz master. {{host}} starts the game."
   },
   "kick": {
     "kick": "Kick",
@@ -71,5 +75,14 @@
     "description": "Asks the questions and is not on a team.",
     "take": "Take the role",
     "appoint": "Make quiz master"
+  },
+  "you_are_in": "You're in, {{name}}.",
+  "closed": "The host closed the room. Ask them to open it again; you'll be let in by itself.",
+  "host_away": "{{name}} is not connected right now. Only the host can start the game.",
+  "leave": {
+    "leave": "Leave the game",
+    "question": "Leave the game? You can come back from the home screen.",
+    "stay": "Stay",
+    "confirm": "Leave"
   }
 }

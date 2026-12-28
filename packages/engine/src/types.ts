@@ -103,7 +103,12 @@ export interface ActiveTurn {
    * enforcing it would let one locked phone stall the game.
    */
   readonly nominatedId: PlayerId | null;
-  /** Null until the dealing side picks one of {@link categoryOptions}. */
+  /**
+   * The one player who picks the category: somebody off the acting team, a
+   * different one each turn. Null only when nobody else is on a team (solo).
+   */
+  readonly pickerId: PlayerId | null;
+  /** Null until the picker takes one of {@link categoryOptions}. */
   readonly categoryId: CategoryId | null;
   /** The choices offered to the dealing side, drawn from the bag at deal time. */
   readonly categoryOptions: readonly CategoryId[];
@@ -116,6 +121,9 @@ export interface ActiveTurn {
   /** Author of the `turn/drawn` event, for the "dealt by" line in the UI. */
   readonly drawnBy: PlayerId;
 }
+
+/** What a turn is waiting for: the category, the bet, or the answer. */
+export type TurnPhase = 'category' | 'difficulty' | 'answer';
 
 /** What is being played: the turn-based game, or a quiz with a quiz master (see quiz.ts). */
 export type GameMode = 'dohhh' | 'quiz';

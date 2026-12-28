@@ -3,21 +3,33 @@ import { describe, expect, it } from 'vitest';
 import {
   activeQuestion,
   answerTurn,
+  announceRematch,
   callTimeout,
+  canChooseCategory,
+  canDraw,
+  canJoinLate,
+  chooseCategory,
   CATEGORY_IDS,
   createEvent,
   createIdentity,
   createRng,
+  currentTeamId,
   drawTurn,
   EventLog,
+  joinTeam,
   kickPlayer,
   makeEvent,
+  nextPicker,
+  openTeam,
+  randomJoinCode,
   reduce,
   scoreboard,
   setRoomLocked,
   startCheck,
   startGame,
+  turnPhase,
   type GameState,
+  type RulesConfig,
 } from '../src/index.js';
 import { SEED_PACK } from '../src/content/pack-en.js';
 
@@ -251,6 +263,7 @@ describe('timeouts (R-3)', () => {
     const table = twoTeams();
     const teamId = table.state().turnOrder[0] as string;
     table.draw();
+    table.pickCategory();
     table.timeout(3);
     expect(table.state().scores[teamId]).toBe(-1);
     expect(table.state().cursor).toBe(1);
@@ -261,8 +274,164 @@ describe('timeouts (R-3)', () => {
     table.draw();
     table.pickCategory();
     table.choose('phd');
-    table.push(callTimeout(table.log, table.player(0), table.state().turnIndex));
+    table.push(callTimeout(table.log, table.player(0), table.state().turnIndex, 'answer'));
     expect(table.state().cursor).toBe(1);
+  });
+});
+
+describe('who picks the category', () => {
+  const nameOf = (table: Table, id: string | null | undefined) => (id ? table.state().players[id]?.username : null);
+
+  it('designates one opponent, and refuses a pick from anybody else', () => {
+    const table = new Table(['Ada', 'Grace', 'Alan', 'Edsger', 'Sam']);
+    table.team('A', [0, 1]);
+    table.team('B', [2, 3]);
+    table.start();
+    table.draw();
+    const { active, turnIndex } = table.state();
+    expect(nameOf(table, active?.pickerId)).toBe('Alan');
+    const [option] = active?.categoryOptions ?? [];
+    // Another opponent, a spectator, and the acting team.
+    for (const index of [3, 4, 0]) {
+      table.push(chooseCategory(table.log, table.player(index), turnIndex, option as string));
+      expect(canChooseCategory(table.state(), table.player(index).id)).toBe(false);
+    }
+    expect(table.state().active?.categoryId).toBeNull();
+    table.push(chooseCategory(table.log, table.player(2), turnIndex, option as string));
+    expect(table.state().active?.categoryId).toBe(option);
+  });
+
+  it('is somebody else every turn, also while one team keeps the turn', () => {
+    const table = new Table(['Ada', 'Bob', 'Cas', 'Dee', 'Eva'], { targetScore: 1000 });
+    table.team('A', [0]);
+    table.team('B', [1, 2]);
+    table.team('C', [3, 4]);
+    table.start();
+    const pickers: (string | null | undefined)[] = [];
+    for (let i = 0; i < 6; i += 1) {
+      expect(nextPicker(table.state())).toBe(table.player([1, 3, 2, 4, 1, 3][i] as number).id);
+      table.draw();
+      pickers.push(nameOf(table, table.state().active?.pickerId));
+      table.pickCategory();
+      table.choose('msc');
+      table.answer(true);
+    }
+    expect(pickers).toEqual(['Bob', 'Dee', 'Cas', 'Eva', 'Bob', 'Dee']);
+  });
+
+  it('picks at random, without a penalty, when the picker lets the clock run out', () => {
+    const table = twoTeams();
+    const teamId = table.state().turnOrder[0] as string;
+    table.draw();
+    const options = table.state().active?.categoryOptions;
+    table.timeout(3);
+    const state = table.state();
+    expect(options).toContain(state.active?.categoryId);
+    expect(state.scores[teamId]).toBe(0);
+    expect(state.cursor).toBe(0);
+    expect(turnPhase(state)).toBe('difficulty');
+  });
+
+  it('ignores a timeout meant for a phase that is already over', () => {
+    const table = twoTeams();
+    const teamId = table.state().turnOrder[0] as string;
+    table.draw();
+    table.pickCategory();
+    // Sent for the slow pick, but it crossed the pick itself on the wire.
+    table.push(callTimeout(table.log, table.player(3), table.state().turnIndex, 'category'));
+    expect(table.state().scores[teamId]).toBe(0);
+    expect(turnPhase(table.state())).toBe('difficulty');
+  });
+
+  it('passes to someone else when the picker is kicked', () => {
+    const table = twoTeams();
+    table.draw();
+    table.push(kickPlayer(table.log, table.player(0), table.player(2).id));
+    expect(table.state().active?.pickerId).toBe(table.player(3).id);
+  });
+
+  it('does not let a spectator deal', () => {
+    const table = new Table(['Ada', 'Bob', 'Sam']);
+    table.team('A', [0]);
+    table.team('B', [1]);
+    table.start();
+    expect(canDraw(table.state(), table.player(2).id)).toBe(false);
+    table.push(drawTurn(table.log, table.player(2), 0));
+    expect(table.state().active).toBeNull();
+  });
+});
+
+describe('joining a running game (R-9)', () => {
+  function withLatecomer(rules?: Partial<RulesConfig>) {
+    const table = new Table(['Ada', 'Bob', 'Sam'], rules);
+    const a = table.team('A', [0]);
+    const b = table.team('B', [1]);
+    table.start();
+    return { table, a, b };
+  }
+
+  it('lets someone without a team into an existing one, without moving any turn', () => {
+    const { table, b } = withLatecomer();
+    const before = table.state().turnOrder;
+    expect(canJoinLate(table.state(), table.player(2).id)).toBe(true);
+    table.push(joinTeam(table.log, table.player(2), b));
+    const state = table.state();
+    expect(state.teams.find((t) => t.id === b)?.memberIds).toEqual([table.player(1).id, table.player(2).id]);
+    expect(state.spectatorIds).toEqual([]);
+    expect(state.turnOrder).toEqual(before);
+    expect(canJoinLate(state, table.player(2).id)).toBe(false);
+  });
+
+  it('allows no new team and no switching sides', () => {
+    const { table, a } = withLatecomer();
+    table.push(openTeam(table.log, table.player(2), 'C'));
+    expect(table.state().teams).toHaveLength(2);
+    table.push(joinTeam(table.log, table.player(1), a));
+    expect(table.state().teams.find((t) => t.id === a)?.memberIds).toEqual([table.player(0).id]);
+  });
+
+  it('refuses it when the rules say so', () => {
+    const { table, b } = withLatecomer({ allowLateJoin: false });
+    table.push(joinTeam(table.log, table.player(2), b));
+    expect(table.state().teams.find((t) => t.id === b)?.memberIds).toHaveLength(1);
+  });
+});
+
+describe('a team left without players', () => {
+  it('is skipped, and loses the turn it had', () => {
+    const table = new Table(['Ada', 'Bob', 'Cas']);
+    table.team('A', [0]);
+    const b = table.team('B', [1]);
+    const c = table.team('C', [2]);
+    table.start();
+    table.playTurn('msc', false);
+    table.draw();
+    expect(currentTeamId(table.state())).toBe(b);
+    table.push(kickPlayer(table.log, table.player(0), table.player(1).id));
+    expect(table.state().active).toBeNull();
+    expect(table.state().scores[b]).toBe(0);
+    expect(currentTeamId(table.state())).toBe(c);
+    table.playTurn('msc', false); // C
+    table.playTurn('msc', false); // A
+    expect(currentTeamId(table.state())).toBe(c);
+  });
+});
+
+describe('playing again', () => {
+  const next = { gameId: 'game_abcdefghij', joinCode: randomJoinCode() };
+
+  it('only after the finish, and the first follow-up game counts', () => {
+    const table = new Table(['Ada', 'Bob'], { targetScore: 2 });
+    table.team('A', [0]);
+    table.team('B', [1]);
+    table.start();
+    table.push(announceRematch(table.log, table.player(1), next));
+    expect(table.state().rematch).toBeNull();
+    table.playTurn('msc', true);
+    expect(table.state().phase).toBe('finished');
+    table.push(announceRematch(table.log, table.player(1), next));
+    table.push(announceRematch(table.log, table.player(0), { ...next, gameId: 'game_zzzzzzzzzz' }));
+    expect(table.state().rematch).toEqual({ ...next, by: table.player(1).id });
   });
 });
 

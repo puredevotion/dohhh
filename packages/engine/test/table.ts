@@ -2,6 +2,8 @@ import {
   activeQuestion,
   answerTurn,
   callTimeout,
+  canChooseCategory,
+  canDraw,
   chooseCategory,
   chooseDifficulty,
   createGame,
@@ -15,6 +17,7 @@ import {
   reduce,
   PACK_HASHES,
   startGame,
+  turnPhase,
   type CategoryId,
   type Difficulty,
   type GameMode,
@@ -114,11 +117,17 @@ export class Table {
   /** A player who is allowed to deal the current question. */
   drawerIndex(): number {
     const state = this.state();
-    for (let i = 0; i < this.identities.length; i += 1) {
-      const id = this.player(i).id;
-      if (state.players[id] !== undefined && !isActingPlayer(state, id)) return i;
-    }
-    throw new Error('nobody may draw: every known player is on the acting team');
+    const index = this.identities.findIndex(({ id }) => canDraw(state, id));
+    if (index === -1) throw new Error('nobody may draw: every known player is on the acting team');
+    return index;
+  }
+
+  /** The one player who picks the category for the current question. */
+  pickerIndex(): number {
+    const state = this.state();
+    const index = this.identities.findIndex(({ id }) => canChooseCategory(state, id));
+    if (index === -1) throw new Error('nobody may pick a category');
+    return index;
   }
 
   /** A player on the acting team. */
@@ -134,13 +143,13 @@ export class Table {
     this.push(drawTurn(this.log, this.player(this.drawerIndex()), this.state().turnIndex));
   }
 
-  /** Pick the first of the three offered categories, by whoever may deal. */
+  /** Pick the first of the three offered categories, by whoever picks this turn. */
   pickCategory(): CategoryId {
     const state = this.state();
     const options = state.active?.categoryOptions ?? [];
     const categoryId = options[0];
     if (categoryId === undefined) throw new Error('no category options to pick from');
-    this.push(chooseCategory(this.log, this.player(this.drawerIndex()), state.turnIndex, categoryId));
+    this.push(chooseCategory(this.log, this.player(this.pickerIndex()), state.turnIndex, categoryId));
     return categoryId;
   }
 
@@ -160,7 +169,8 @@ export class Table {
   }
 
   timeout(byIndex = 0): void {
-    this.push(callTimeout(this.log, this.player(byIndex), this.state().turnIndex));
+    const state = this.state();
+    this.push(callTimeout(this.log, this.player(byIndex), state.turnIndex, turnPhase(state) ?? 'answer'));
   }
 
   /** One complete turn: deal, pick a category, bet, answer. */

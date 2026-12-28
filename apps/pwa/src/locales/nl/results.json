@@ -14,9 +14,13 @@
   "longest_streak": "Langste ononderbroken reeks goede antwoorden: {{count}}.",
   "streak_warning": "Een team hield de beurt {{count}} vragen op rij. Blijft dit gebeuren, zet dan \"beurt doorgeven na 3 op rij\" aan als host - anders zitten de andere teams alleen maar toe te kijken.",
   "streak_ok": "De beurt ging steeds rond, en dat is precies wat je wilt.",
-  "done": "Klaar",
-  "no_category": "geen categorie gekozen",
+  "done": "Naar start",
   "shared_title": "{{names}} winnen samen",
   "teams_correct": "{{correct}} van {{total}} teams goed",
-  "save_set": "Bewaar de set \"{{name}}\""
+  "save_set": "Bewaar de set \"{{name}}\"",
+  "again": "Nog een spel met dezelfde groep",
+  "again_solo": "Nog een keer",
+  "rematch_wait": "{{host}} kan nog een spel starten met deze groep.",
+  "rematch_open": "{{name}} heeft het volgende spel geopend. Je team is nog bij elkaar.",
+  "rematch_join": "Doe mee met het volgende spel"
 }

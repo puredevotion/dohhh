@@ -6,7 +6,7 @@ import type { EventLog } from './log.js';
 import { randomJoinCode } from './joincode.js';
 import type { RulesConfig } from './rules.js';
 import { normalizeRules } from './rules.js';
-import type { CategoryId, Difficulty, GameId, GameMode, PlayerId, TeamId } from './types.js';
+import type { CategoryId, Difficulty, GameId, GameMode, PlayerId, TeamId, TurnPhase } from './types.js';
 
 /**
  * Tidies what this device sends. What other devices send is checked by
@@ -143,8 +143,20 @@ export const answerTurn = (
   chosenIndex: number,
 ): SignedEvent => makeEvent(log, identity, { type: 'turn/answered', turnIndex, chosenIndex });
 
-export const callTimeout = (log: EventLog, identity: Identity, turnIndex: number): SignedEvent =>
-  makeEvent(log, identity, { type: 'turn/timeout', turnIndex });
+export const callTimeout = (
+  log: EventLog,
+  identity: Identity,
+  turnIndex: number,
+  phase: TurnPhase,
+): SignedEvent => makeEvent(log, identity, { type: 'turn/timeout', turnIndex, phase });
+
+/** Tell everyone in a finished game where the next one is. */
+export const announceRematch = (
+  log: EventLog,
+  identity: Identity,
+  next: { readonly gameId: GameId; readonly joinCode: string },
+): SignedEvent =>
+  makeEvent(log, identity, { type: 'game/rematch', gameId: next.gameId, joinCode: next.joinCode });
 
 /** Host-only; the reducer refuses this from anyone else. */
 export const setRoomLocked = (log: EventLog, identity: Identity, locked: boolean): SignedEvent =>
